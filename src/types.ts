@@ -1,0 +1,19 @@
+export type NodeStatus = "pending" | "generating" | "done" | "error" | "stopped";
+
+export interface TreeNode {
+  id: string;
+  parentId: string | null;
+  level: number;
+  question: string;
+  highlightedText: string | null;
+  answer: string;
+  status: NodeStatus;
+  errorMessage: string | null;
+  startedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "status"; node: TreeNode };
