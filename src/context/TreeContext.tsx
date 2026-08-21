@@ -5,27 +5,47 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { TreeNode, StreamEvent } from "@/types";
 
+export interface FlowSummary {
+  id: string;
+  name: string;
+  question: string;
+  status: TreeNode["status"];
+  nodeCount: number;
+  hasActive: boolean;
+  hasError: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface TreeContextValue {
   nodes: Record<string, TreeNode>;
   order: string[];
+  scopedOrder: string[];
+  flows: FlowSummary[];
   loading: boolean;
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
+  activeFlowId: string | null;
+  openFlow: (id: string) => void;
+  closeFlow: () => void;
   createNode: (
     parentId: string | null,
     question: string,
-    highlightedText?: string | null
+    highlightedText?: string | null,
+    name?: string | null
   ) => Promise<TreeNode>;
   stopNode: (id: string) => Promise<void>;
   editNode: (id: string, question: string, highlightedText?: string | null) => Promise<void>;
   regenerateNode: (id: string) => Promise<void>;
   deleteNode: (id: string) => Promise<void>;
+  renameFlow: (id: string, name: string) => Promise<void>;
   childrenOf: (id: string | null) => TreeNode[];
 }
 
@@ -36,6 +56,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
   const [order, setOrder] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const streamsRef = useRef<Map<string, EventSource>>(new Map());
 
   const upsertNode = useCallback((node: TreeNode) => {
@@ -105,12 +126,92 @@ export function TreeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const byParent = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const id of order) {
+      const n = nodes[id];
+      if (!n?.parentId) continue;
+      if (!map.has(n.parentId)) map.set(n.parentId, []);
+      map.get(n.parentId)!.push(id);
+    }
+    return map;
+  }, [order, nodes]);
+
+  const subtreeIds = useCallback(
+    (rootId: string): string[] => {
+      const result: string[] = [];
+      const stack = [rootId];
+      while (stack.length) {
+        const id = stack.pop()!;
+        result.push(id);
+        for (const childId of byParent.get(id) ?? []) stack.push(childId);
+      }
+      return result;
+    },
+    [byParent]
+  );
+
+  const flows = useMemo<FlowSummary[]>(() => {
+    const roots = order.filter((id) => nodes[id] && !nodes[id].parentId);
+    return roots
+      .map((rootId) => {
+        const root = nodes[rootId];
+        const ids = subtreeIds(rootId);
+        let updatedAt = root.updatedAt;
+        let hasActive = false;
+        let hasError = false;
+        for (const id of ids) {
+          const n = nodes[id];
+          if (!n) continue;
+          if (n.updatedAt > updatedAt) updatedAt = n.updatedAt;
+          if (n.status === "pending" || n.status === "generating") hasActive = true;
+          if (n.status === "error") hasError = true;
+        }
+        return {
+          id: rootId,
+          name: root.name || root.question.slice(0, 60),
+          question: root.question,
+          status: root.status,
+          nodeCount: ids.length,
+          hasActive,
+          hasError,
+          createdAt: root.createdAt,
+          updatedAt,
+        };
+      })
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  }, [order, nodes, subtreeIds]);
+
+  const scopedOrder = useMemo(
+    () => (activeFlowId ? subtreeIds(activeFlowId) : []),
+    [activeFlowId, subtreeIds]
+  );
+
+  const openFlow = useCallback((id: string) => {
+    setActiveFlowId(id);
+    setSelectedId(id);
+  }, []);
+
+  const closeFlow = useCallback(() => {
+    setActiveFlowId(null);
+  }, []);
+
   const createNode = useCallback(
-    async (parentId: string | null, question: string, highlightedText?: string | null) => {
+    async (
+      parentId: string | null,
+      question: string,
+      highlightedText?: string | null,
+      name?: string | null
+    ) => {
       const res = await fetch("/api/nodes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ parentId, question, highlightedText: highlightedText ?? null }),
+        body: JSON.stringify({
+          parentId,
+          question,
+          highlightedText: highlightedText ?? null,
+          name: name ?? null,
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -119,10 +220,11 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       const { node } = await res.json();
       upsertNode(node);
       openStream(node.id);
-      setSelectedId(node.id);
+      if (!parentId) openFlow(node.id);
+      else setSelectedId(node.id);
       return node as TreeNode;
     },
-    [upsertNode, openStream]
+    [upsertNode, openStream, openFlow]
   );
 
   const stopNode = useCallback(
@@ -162,29 +264,46 @@ export function TreeProvider({ children }: { children: ReactNode }) {
     [upsertNode, openStream]
   );
 
-  const deleteNode = useCallback(async (id: string) => {
-    const es = streamsRef.current.get(id);
-    es?.close();
-    streamsRef.current.delete(id);
-    const res = await fetch(`/api/nodes/${id}`, { method: "DELETE" });
-    const { deletedIds } = (await res.json()) as { deletedIds?: string[] };
-    if (deletedIds) {
-      setNodes((prev) => {
-        const next = { ...prev };
-        for (const did of deletedIds) delete next[did];
-        return next;
+  const deleteNode = useCallback(
+    async (id: string) => {
+      const es = streamsRef.current.get(id);
+      es?.close();
+      streamsRef.current.delete(id);
+      const res = await fetch(`/api/nodes/${id}`, { method: "DELETE" });
+      const { deletedIds } = (await res.json()) as { deletedIds?: string[] };
+      if (deletedIds) {
+        setNodes((prev) => {
+          const next = { ...prev };
+          for (const did of deletedIds) delete next[did];
+          return next;
+        });
+        setOrder((prev) => prev.filter((oid) => !deletedIds.includes(oid)));
+        setSelectedId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
+        setActiveFlowId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
+      }
+    },
+    []
+  );
+
+  const renameFlowFn = useCallback(
+    async (id: string, name: string) => {
+      const res = await fetch(`/api/nodes/${id}/rename`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
       });
-      setOrder((prev) => prev.filter((oid) => !deletedIds.includes(oid)));
-      setSelectedId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
-    }
-  }, []);
+      const { node } = await res.json();
+      if (node) upsertNode(node);
+    },
+    [upsertNode]
+  );
 
   const childrenOf = useCallback(
     (id: string | null) =>
-      order
-        .map((oid) => nodes[oid])
-        .filter((n): n is TreeNode => Boolean(n) && n.parentId === id),
-    [order, nodes]
+      (id ? byParent.get(id) ?? [] : [])
+        .map((cid) => nodes[cid])
+        .filter((n): n is TreeNode => Boolean(n)),
+    [byParent, nodes]
   );
 
   return (
@@ -192,14 +311,20 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       value={{
         nodes,
         order,
+        scopedOrder,
+        flows,
         loading,
         selectedId,
         setSelectedId,
+        activeFlowId,
+        openFlow,
+        closeFlow,
         createNode,
         stopNode,
         editNode,
         regenerateNode,
         deleteNode,
+        renameFlow: renameFlowFn,
         childrenOf,
       }}
     >

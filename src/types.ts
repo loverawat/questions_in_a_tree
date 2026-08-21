@@ -4,6 +4,7 @@ export interface TreeNode {
   id: string;
   parentId: string | null;
   level: number;
+  name: string | null;
   question: string;
   highlightedText: string | null;
   answer: string;

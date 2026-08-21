@@ -29,12 +29,18 @@ export async function POST(req: NextRequest) {
     level = parent.level + 1;
   }
 
+  // Only root nodes (a "tree flow") carry a name. Fall back to the question
+  // text so every flow has something to show in the flow list.
+  const rawName = typeof body?.name === "string" ? body.name.trim() : "";
+  const name = parentId ? null : rawName || question.slice(0, 60);
+
   const node = createNode({
     id: randomUUID(),
     parentId,
     level,
     question,
     highlightedText,
+    name,
   });
 
   startGeneration(node.id);

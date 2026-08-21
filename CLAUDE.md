@@ -31,11 +31,16 @@ pair) plus, if the follow-up was asked about a highlighted excerpt, that exact
 excerpt. This is what gives a child node "context" without giving it the whole
 app's history or letting unrelated branches bleed into each other.
 
-You can have multiple independent root questions ("+ New question" starts a new
-tree), and any number of nodes can be generating at once — asking a follow-up,
-or starting a new tree, does not block or interrupt anything else that's still
-in flight. That's the point of the SSE + background-job architecture described
-below.
+A tree rooted at one initial question is called a **tree flow**. Every flow is
+named (auto-derived from its root question if you don't name it, renameable
+any time) and persisted to SQLite on disk the moment it's created — there's no
+manual save step. The home screen (`FlowListView`) lists every saved flow with
+its name, node count, and last-updated time; opening one (`FlowView`) scopes
+the canvas + detail panel to just that flow's subtree. Any number of flows can
+be generating at once regardless of which one is open or even whether any is
+open — asking a follow-up, or starting a brand new flow, never blocks or
+interrupts anything else in flight. That's the point of the SSE +
+background-job architecture described below.
 
 ## Why it's built this way
 
@@ -76,10 +81,16 @@ below.
   routes both handle CRUD on the tree and stream subprocess output back to the
   browser.
 - **SQLite** (`better-sqlite3`, `data/tree.db`, gitignored) — one `nodes`
-  table: `id, parent_id, level, question, highlighted_text, answer, status,
-  error_message, started_at, created_at, updated_at`. `status` is one of
-  `pending | generating | done | error | stopped`. Deleting a node cascades to
-  its descendants (`ON DELETE CASCADE`, `PRAGMA foreign_keys = ON`).
+  table: `id, parent_id, level, name, question, highlighted_text, answer,
+  status, error_message, started_at, created_at, updated_at`. `status` is one
+  of `pending | generating | done | error | stopped`. `name` is only ever set
+  on root nodes (`parent_id IS NULL`) — a "tree flow" *is* a root node plus
+  its descendants, so the flow's name lives on its root row rather than a
+  separate table. Deleting a node cascades to its descendants
+  (`ON DELETE CASCADE`, `PRAGMA foreign_keys = ON`), so deleting a flow's root
+  deletes the whole flow. `db.ts` runs a one-line `ALTER TABLE ... ADD COLUMN`
+  migration guard for `name` (checked via `PRAGMA table_info`) so existing
+  local databases pick it up without a reset.
 - **`src/lib/claude-runner.ts`** — the job manager. An in-memory
   `Map<nodeId, Job>` tracks the live subprocess per generating node; a Node
   `EventEmitter` (channel = node id) broadcasts `{type: "delta", text}` and
@@ -97,12 +108,21 @@ below.
   - `GET /api/nodes/[id]/stream` — Server-Sent Events; sends the node's
     current state immediately, then live deltas/status until a terminal
     state, then closes.
-  - `POST /api/nodes/[id]/stop`, `/edit`, `/regenerate`
+  - `POST /api/nodes/[id]/stop`, `/edit`, `/regenerate`, `/rename` (root
+    nodes only — renames the flow)
 - **Frontend** (`src/context/TreeContext.tsx` + `src/components/`) — one
-  context holds all nodes client-side and owns the `EventSource` per
-  in-flight node. `TreeCanvas.tsx` renders the tree with `@xyflow/react` +
-  `dagre` auto-layout; `DetailPanel.tsx` renders the selected node's full
-  answer, handles text-selection → "Ask about this", and hosts
+  context holds *all* nodes client-side (every flow, all fetched up front)
+  and owns the `EventSource` per in-flight node, so background generation
+  keeps streaming regardless of which flow is open. It derives `flows: 
+  FlowSummary[]` (name, node count, most-recent update, active/error state)
+  from the flat node map for `FlowListView`, and `scopedOrder` (just the
+  active flow's subtree) for whichever flow is open. `AppShell.tsx` switches
+  between `FlowListView` (the flow picker / "+ start a new flow" home
+  screen) and `FlowView` (header with a rename-in-place flow name + back
+  button, wrapping `TreeCanvas` + `DetailPanel`) based on `activeFlowId`.
+  `TreeCanvas.tsx` renders the open flow with `@xyflow/react` + `dagre`
+  auto-layout; `DetailPanel.tsx` renders the selected node's full answer,
+  handles text-selection → "Ask about this", and hosts
   Stop/Edit/Regenerate/Delete.
 
 ## Conventions

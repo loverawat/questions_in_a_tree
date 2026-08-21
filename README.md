@@ -22,6 +22,10 @@ anywhere else in the tree: any number of nodes can be generating at once.
 
 ## Features
 
+- **Named, saved "tree flows"** — every root question starts its own named
+  tree flow, persisted to disk (SQLite) as soon as it's created. The home
+  screen lists all your saved flows; open one to keep reading/branching, or
+  start a new one. Rename or delete a flow any time.
 - **Branching follow-ups** — ask about a highlighted excerpt of an answer, or
   just ask a fresh follow-up with no selection; both become child nodes.
 - **Live streaming answers** — powered by the `claude` CLI's `stream-json`
@@ -69,8 +73,9 @@ src/
     api/nodes/...        API routes: create/read/delete nodes, SSE stream,
                           stop/edit/regenerate
     page.tsx, layout.tsx
-  components/             Tree canvas, node cards, detail panel, markdown
-                           renderer, code blocks, question form
+  components/             Flow list (home screen), tree canvas, node cards,
+                           detail panel, markdown renderer, code blocks,
+                           question forms
   context/TreeContext.tsx Client-side tree state + SSE subscriptions
   lib/
     db.ts                 SQLite schema + queries

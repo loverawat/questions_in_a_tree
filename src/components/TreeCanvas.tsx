@@ -30,17 +30,17 @@ function computeLayout(ids: string[], parentOf: Record<string, string | null>) {
 }
 
 export function TreeCanvas() {
-  const { nodes, order } = useTree();
+  const { nodes, scopedOrder } = useTree();
 
-  const structureKey = order.map((id) => `${id}:${nodes[id]?.parentId ?? ""}`).join("|");
+  const structureKey = scopedOrder.map((id) => `${id}:${nodes[id]?.parentId ?? ""}`).join("|");
   const positions = useMemo(() => {
     const parentOf: Record<string, string | null> = {};
-    for (const id of order) parentOf[id] = nodes[id]?.parentId ?? null;
-    return computeLayout(order, parentOf);
+    for (const id of scopedOrder) parentOf[id] = nodes[id]?.parentId ?? null;
+    return computeLayout(scopedOrder, parentOf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureKey]);
 
-  const rfNodes: RFNode[] = order
+  const rfNodes: RFNode[] = scopedOrder
     .filter((id) => nodes[id])
     .map((id) => ({
       id,
@@ -50,7 +50,7 @@ export function TreeCanvas() {
       draggable: false,
     }));
 
-  const rfEdges: Edge[] = order
+  const rfEdges: Edge[] = scopedOrder
     .filter((id) => nodes[id]?.parentId)
     .map((id) => ({
       id: `e-${nodes[id]!.parentId}-${id}`,

@@ -34,10 +34,19 @@ CREATE TABLE IF NOT EXISTS nodes (
 CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id);
 `);
 
+// Migration: `name` was added after the initial schema (root nodes only —
+// a "tree flow" is a root node plus its descendants). Guard with a column
+// check since better-sqlite3 won't add columns via CREATE TABLE IF NOT EXISTS.
+const existingColumns = db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>;
+if (!existingColumns.some((c) => c.name === "name")) {
+  db.exec("ALTER TABLE nodes ADD COLUMN name TEXT");
+}
+
 interface NodeRow {
   id: string;
   parent_id: string | null;
   level: number;
+  name: string | null;
   question: string;
   highlighted_text: string | null;
   answer: string;
@@ -53,6 +62,7 @@ function toTreeNode(row: NodeRow): TreeNode {
     id: row.id,
     parentId: row.parent_id,
     level: row.level,
+    name: row.name,
     question: row.question,
     highlightedText: row.highlighted_text,
     answer: row.answer,
@@ -92,13 +102,21 @@ export function createNode(input: {
   level: number;
   question: string;
   highlightedText: string | null;
+  name?: string | null;
 }): TreeNode {
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO nodes (id, parent_id, level, question, highlighted_text, answer, status, error_message, started_at, created_at, updated_at)
-     VALUES (@id, @parentId, @level, @question, @highlightedText, '', 'pending', NULL, NULL, @now, @now)`
-  ).run({ ...input, now });
+    `INSERT INTO nodes (id, parent_id, level, name, question, highlighted_text, answer, status, error_message, started_at, created_at, updated_at)
+     VALUES (@id, @parentId, @level, @name, @question, @highlightedText, '', 'pending', NULL, NULL, @now, @now)`
+  ).run({ name: null, ...input, now });
   return getNode(input.id)!;
+}
+
+export function renameFlow(id: string, name: string) {
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE nodes SET name = @name, updated_at = @now WHERE id = @id AND parent_id IS NULL`
+  ).run({ id, name, now });
 }
 
 export function markGenerating(id: string) {
