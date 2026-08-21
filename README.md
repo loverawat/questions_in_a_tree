@@ -1,36 +1,91 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Questions in a Tree
 
-## Getting Started
+A local web app for exploring a topic by branching questions instead of
+scrolling a linear chat. Ask a question, get an answer from the **Claude Code
+CLI**, then select any part of that answer (or nothing at all) and ask a
+follow-up — it becomes a child node. Follow-ups can have their own
+follow-ups, so the conversation grows as a tree you can navigate, not a
+transcript you have to scroll:
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Q: What is the Pythagorean theorem?
+ ├─ Q: Show me this as Python code
+ │   └─ Q: What does math.isclose do here?
+ └─ Q: Does this generalize to non-Euclidean geometry?
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Every node is answered by its own fresh `claude` CLI invocation, streamed
+live into the page as it's generated — no generic spinner, you watch the
+answer get written. Any node can be stopped mid-generation, edited and
+re-asked, or regenerated, and none of that blocks reading or asking questions
+anywhere else in the tree: any number of nodes can be generating at once.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Features
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Branching follow-ups** — ask about a highlighted excerpt of an answer, or
+  just ask a fresh follow-up with no selection; both become child nodes.
+- **Live streaming answers** — powered by the `claude` CLI's `stream-json`
+  output, not polling.
+- **Stop / Edit / Regenerate**, independently per node, without blocking
+  anything else in the tree.
+- **Math rendering** via LaTeX (KaTeX) — inline and block.
+- **Syntax-highlighted code blocks** with a language label and copy button.
+- **Auto-laid-out tree canvas** (pan/zoom) showing the whole conversation
+  structure at a glance, plus a detail panel for reading/asking.
+- Multiple independent question trees in one app ("+ New question").
 
-## Learn More
+## Requirements
 
-To learn more about Next.js, take a look at the following resources:
+- Node.js 20+
+- The [`claude` CLI](https://github.com/anthropics/claude-code) installed and
+  authenticated on your machine (the app shells out to `claude` on `PATH` —
+  no API key is configured by this app itself).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Getting started
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm install
+npm run dev
+```
 
-## Deploy on Vercel
+Open [http://localhost:3000](http://localhost:3000). Ask a question to start
+a tree.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Tech stack
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js 16 (App Router, TypeScript) · SQLite (`better-sqlite3`) ·
+Server-Sent Events for streaming · `@xyflow/react` + `dagre` for the tree
+canvas · `react-markdown` + `remark-math`/`rehype-katex` + `rehype-highlight`
+for rendering answers.
+
+See [`CLAUDE.md`](./CLAUDE.md) for a deeper dive into the architecture and
+the reasoning behind it.
+
+## Project structure
+
+```
+src/
+  app/
+    api/nodes/...        API routes: create/read/delete nodes, SSE stream,
+                          stop/edit/regenerate
+    page.tsx, layout.tsx
+  components/             Tree canvas, node cards, detail panel, markdown
+                           renderer, code blocks, question form
+  context/TreeContext.tsx Client-side tree state + SSE subscriptions
+  lib/
+    db.ts                 SQLite schema + queries
+    claude-runner.ts       Spawns/streams/kills the claude CLI per node
+    prompt.ts              Builds each node's prompt from its ancestor chain
+  types.ts
+```
+
+## Known limitations
+
+- Single local user — no auth, no multi-device sync.
+- If the dev server restarts mid-generation, that node stays stuck at
+  "generating" (Stop + Regenerate it to recover).
+- No search, filter, or export yet.
+
+## License
+
+Private / unlicensed — personal project.

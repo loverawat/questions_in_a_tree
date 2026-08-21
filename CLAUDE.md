@@ -2,6 +2,12 @@
 
 # Questions in a Tree
 
+**Stack at a glance:** Next.js 16 (App Router, TypeScript) · SQLite
+(`better-sqlite3`) · `@xyflow/react` + `dagre` for the tree canvas ·
+`react-markdown` + `remark-math`/`rehype-katex` + `rehype-highlight` for
+answer rendering · no ORM, no auth, no external services — the only outbound
+process this app runs is the local `claude` CLI.
+
 ## What this is
 
 A local, single-user web app for exploring a topic by branching questions instead
@@ -99,13 +105,37 @@ below.
   answer, handles text-selection → "Ask about this", and hosts
   Stop/Edit/Regenerate/Delete.
 
-## Known limitations / things not built
+## Conventions
+
+- **Styling**: Tailwind for layout/spacing utilities; colors always go through
+  the CSS custom properties defined in `src/app/globals.css` (`--bg`,
+  `--bg-card`, `--accent`, `--text-dim`, etc.), referenced as
+  `style={{ color: "var(--text-dim)" }}` rather than hard-coded hex or
+  Tailwind color classes. The app is dark-only (`className="dark"` is forced
+  in `layout.tsx`) — there is no light theme to keep in sync.
+- **State**: all tree state lives client-side in `TreeContext` (React
+  Context), fetched once on load and then kept current via SSE. There's no
+  global state library (Redux/Zustand/etc.) and it shouldn't need one at this
+  scale.
+- **No schema migrations.** `src/lib/db.ts` runs `CREATE TABLE IF NOT EXISTS`
+  on import. If you change the `nodes` schema, existing local databases won't
+  auto-migrate — delete `data/tree.db*` to reset during development.
+- **No committed test suite.** This was built and verified with ad hoc
+  Playwright driver scripts run against `npm run dev` (streaming generation,
+  concurrent generation, stop/edit/regenerate, cascading delete, math/code
+  rendering) rather than a checked-in test file. If you add real tests, wire
+  them into `package.json` `scripts`.
+
+## Known limitations / possible next steps
 
 - Single local user, no auth, no multi-device sync.
 - In-memory job tracking means a dev-server restart orphans any node that was
   mid-generation (it stays stuck at `generating`; safe to Stop + Regenerate
   it).
-- No search/filter across a large tree yet, no export.
+- No search/filter across a large tree, no export, and only one browser
+  tab is really meant to be open against a given tree at a time (each tab
+  gets its own SSE connections, but there's no cross-tab sync of local
+  state beyond what a page refresh re-fetches).
 
 ## Running it
 
