@@ -137,9 +137,14 @@ background-job architecture described below.
   Context), fetched once on load and then kept current via SSE. There's no
   global state library (Redux/Zustand/etc.) and it shouldn't need one at this
   scale.
-- **No schema migrations.** `src/lib/db.ts` runs `CREATE TABLE IF NOT EXISTS`
-  on import. If you change the `nodes` schema, existing local databases won't
-  auto-migrate — delete `data/tree.db*` to reset during development.
+- **No migration framework.** `src/lib/db.ts` runs `CREATE TABLE IF NOT EXISTS`
+  on import, plus one-off `PRAGMA table_info` + `ALTER TABLE ... ADD COLUMN`
+  guards for columns added after the initial schema (see `name`, above). If
+  you add a new column, follow that same guard pattern rather than assuming
+  `CREATE TABLE IF NOT EXISTS` will update existing databases — it won't. For
+  anything more invasive than adding a nullable column (renaming/dropping a
+  column, changing a type), it's simplest to just delete `data/tree.db*` and
+  let it recreate during development.
 - **No committed test suite.** This was built and verified with ad hoc
   Playwright driver scripts run against `npm run dev` (streaming generation,
   concurrent generation, stop/edit/regenerate, cascading delete, math/code

@@ -36,7 +36,6 @@ anywhere else in the tree: any number of nodes can be generating at once.
 - **Syntax-highlighted code blocks** with a language label and copy button.
 - **Auto-laid-out tree canvas** (pan/zoom) showing the whole conversation
   structure at a glance, plus a detail panel for reading/asking.
-- Multiple independent question trees in one app ("+ New question").
 
 ## Requirements
 
