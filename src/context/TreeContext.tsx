@@ -35,6 +35,10 @@ interface TreeContextValue {
   activeFlowId: string | null;
   openFlow: (id: string) => void;
   closeFlow: () => void;
+  // Narrow-screen only: which of the tree canvas / node detail pane is
+  // shown (they can't both fit side by side on a phone). Ignored at md+.
+  mobileView: "tree" | "detail";
+  setMobileView: (view: "tree" | "detail") => void;
   createNode: (
     parentId: string | null,
     question: string,
@@ -57,6 +61,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
+  const [mobileView, setMobileView] = useState<"tree" | "detail">("detail");
   const streamsRef = useRef<Map<string, EventSource>>(new Map());
 
   const upsertNode = useCallback((node: TreeNode) => {
@@ -190,6 +195,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
   const openFlow = useCallback((id: string) => {
     setActiveFlowId(id);
     setSelectedId(id);
+    setMobileView("detail");
   }, []);
 
   const closeFlow = useCallback(() => {
@@ -319,6 +325,8 @@ export function TreeProvider({ children }: { children: ReactNode }) {
         activeFlowId,
         openFlow,
         closeFlow,
+        mobileView,
+        setMobileView,
         createNode,
         stopNode,
         editNode,

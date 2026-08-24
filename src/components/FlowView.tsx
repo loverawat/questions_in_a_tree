@@ -6,7 +6,7 @@ import { TreeCanvas } from "./TreeCanvas";
 import { DetailPanel } from "./DetailPanel";
 
 export function FlowView() {
-  const { flows, activeFlowId, closeFlow, renameFlow } = useTree();
+  const { flows, activeFlowId, closeFlow, renameFlow, mobileView } = useTree();
   const flow = flows.find((f) => f.id === activeFlowId);
   const [renaming, setRenaming] = useState(false);
   const [value, setValue] = useState("");
@@ -60,10 +60,15 @@ export function FlowView() {
           </button>
         )}
       </header>
-      <div className="flex flex-1 min-h-0">
-        <TreeCanvas />
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <div className={`${mobileView === "tree" ? "flex" : "hidden"} md:flex flex-1 min-w-0 h-full`}>
+          {/* Remount on becoming visible: fitView measures the container at
+              mount time, which is wrong if it was mounted while hidden
+              (display:none) on a narrow screen. */}
+          <TreeCanvas key={mobileView} />
+        </div>
         <div
-          className="w-[440px] shrink-0 border-l flex flex-col"
+          className={`${mobileView === "detail" ? "flex" : "hidden"} md:flex flex-col w-full md:w-[440px] md:shrink-0 border-l h-full`}
           style={{ borderColor: "var(--border)" }}
         >
           <DetailPanel />

@@ -137,6 +137,16 @@ background-job architecture described below.
   auto-layout; `DetailPanel.tsx` renders the selected node's full answer,
   handles text-selection → "Ask about this", and hosts
   Stop/Edit/Regenerate/Delete.
+- **Responsive / mobile layout.** Below Tailwind's `md` breakpoint (768px —
+  covers phones and iPad Mini portrait; iPad 10"+ and any landscape iPad
+  clear it and get the full split view) `FlowView` shows the tree canvas OR
+  the detail panel, never both, via `mobileView: "tree" | "detail"` in
+  `TreeContext`. Tapping a node (`NodeCard`) switches to `"detail"`; a
+  `← Tree` button (`md:hidden`, top of `DetailPanel`) switches back. The
+  canvas is remounted (`key={mobileView}`) on every visibility toggle,
+  because `@xyflow/react`'s `fitView` measures its container at mount time —
+  mounting it while `display:none` (0×0) produces a garbage viewport, so it
+  needs to freshly mount once it's actually visible and sized.
 
 ## Conventions
 

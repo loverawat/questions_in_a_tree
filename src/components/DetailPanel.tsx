@@ -38,6 +38,7 @@ export function DetailPanel() {
     nodes,
     selectedId,
     setSelectedId,
+    setMobileView,
     childrenOf,
     createNode,
     stopNode,
@@ -111,6 +112,13 @@ export function DetailPanel() {
         style={{ borderColor: "var(--border)" }}
       >
         <div className="min-w-0">
+          <button
+            onClick={() => setMobileView("tree")}
+            className="md:hidden text-[10px] mb-1 px-2 py-1 -ml-2 rounded-md"
+            style={{ color: "var(--text-dim)" }}
+          >
+            ← Tree
+          </button>
           <div className="text-[10px] uppercase tracking-wide text-[var(--text-faint)] mb-0.5">
             Level {node.level} · {timeAgo(node.updatedAt)}
           </div>

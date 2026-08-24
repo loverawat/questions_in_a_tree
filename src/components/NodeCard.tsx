@@ -35,7 +35,7 @@ function useElapsed(startedAt: string | null, active: boolean) {
 
 function NodeCardImpl({ id, data }: { id: string; data: { node: TreeNode } }) {
   const { node } = data;
-  const { selectedId, setSelectedId } = useTree();
+  const { selectedId, setSelectedId, setMobileView } = useTree();
   const meta = statusMeta(node.status);
   const generating = node.status === "generating";
   const elapsed = useElapsed(node.startedAt, generating);
@@ -46,7 +46,10 @@ function NodeCardImpl({ id, data }: { id: string; data: { node: TreeNode } }) {
 
   return (
     <div
-      onClick={() => setSelectedId(id)}
+      onClick={() => {
+        setSelectedId(id);
+        setMobileView("detail");
+      }}
       className={`w-[240px] rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${
         generating ? "generating-ring" : ""
       }`}
