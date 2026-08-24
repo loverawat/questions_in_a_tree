@@ -74,6 +74,22 @@ the cookie is a long-lived hash of the passcode, not a rotating session. For
 real security (e.g. using this away from home), put it behind something like
 Tailscale instead.
 
+## Opening it from another device (e.g. your phone)
+
+`next dev` listens on all network interfaces, so opening
+`http://<your-laptop's-LAN-IP>:3000` from another device on the same WiFi
+reaches the same app. Two things to know:
+
+- Next.js blocks a dev server's JS/HMR assets when the page is loaded from an
+  origin other than `localhost`, unless that origin is explicitly allowed —
+  otherwise the page looks like it loads but nothing on it is interactive
+  (buttons do nothing, forms don't submit). Add your machine's LAN IP to
+  `allowedDevOrigins` in `next.config.ts` (already set to a placeholder IP;
+  update it if yours differs — check with `ipconfig getifaddr en0` on macOS).
+- Chrome will show "Not secure" in the address bar — that's expected and just
+  means the connection is plain HTTP (normal for local dev), not a sign
+  anything is broken.
+
 ## Tech stack
 
 Next.js 16 (App Router, TypeScript) · SQLite (`better-sqlite3`) ·
