@@ -77,6 +77,19 @@ background-job architecture described below.
 
 ## Architecture
 
+- **Passcode gate** (`src/middleware.ts` + `src/lib/auth.ts`). `next dev`
+  binds to all network interfaces by default (it prints a "Network:
+  http://<lan-ip>:3000" URL), so anyone on the same WiFi could otherwise reach
+  it. Middleware checks an httpOnly cookie (SHA-256 of the `APP_PASSCODE` env
+  var, via Web Crypto so it works in both the Edge middleware runtime and
+  Node route handlers) on every request; unauthenticated page requests
+  redirect to `/login`, unauthenticated API requests get a 401. `/login` and
+  `POST /api/login` (which sets the cookie) and `POST /api/logout` (which
+  clears it) are excluded from the gate via the middleware `matcher`. The
+  passcode itself lives only in `.env.local` (gitignored) — see
+  `.env.example`. This is a lightweight deterrent, not hardened security: no
+  rate limiting, no session rotation, and it doesn't add any transport
+  encryption beyond whatever the network already provides.
 - **Next.js (App Router, TypeScript)** — one codebase, one dev server. API
   routes both handle CRUD on the tree and stream subprocess output back to the
   browser.
@@ -165,9 +178,11 @@ background-job architecture described below.
 ## Running it
 
 ```bash
-npm run dev       # http://localhost:3000
+cp .env.example .env.local   # set APP_PASSCODE
+npm run dev                  # http://localhost:3000
 ```
 
 Requires the `claude` CLI to be installed and authenticated (same as any
 normal Claude Code usage) — the app shells out to whatever `claude` resolves
-to on `PATH`.
+to on `PATH`. Also requires `APP_PASSCODE` set in `.env.local` — without it,
+`/login` always fails (see Architecture above).

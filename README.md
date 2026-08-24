@@ -47,12 +47,32 @@ anywhere else in the tree: any number of nodes can be generating at once.
 ## Getting started
 
 ```bash
+cp .env.example .env.local   # set APP_PASSCODE in there — see below
 npm install
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000). Ask a question to start
 a tree.
+
+## Passcode gate
+
+Every route — pages and API alike — is behind a simple passcode
+(`src/middleware.ts`). This exists because `next dev` listens on your whole
+LAN by default (it prints a "Network: http://<your-ip>:3000" URL), so without
+a gate anyone on the same WiFi could open the app. Set the passcode in
+`.env.local` (gitignored, never committed):
+
+```
+APP_PASSCODE=your-passcode-here
+```
+
+If it's not set, `/login` will tell you so instead of silently failing. This
+is a lightweight deterrent for a personal LAN tool, not hardened security —
+it doesn't encrypt traffic (that's just whatever your WiFi already does) and
+the cookie is a long-lived hash of the passcode, not a rotating session. For
+real security (e.g. using this away from home), put it behind something like
+Tailscale instead.
 
 ## Tech stack
 
@@ -68,9 +88,12 @@ the reasoning behind it.
 
 ```
 src/
+  middleware.ts            Passcode gate — runs in front of every route
   app/
+    login/page.tsx         Passcode entry screen
+    api/login, api/logout   Set/clear the auth cookie
     api/nodes/...        API routes: create/read/delete nodes, SSE stream,
-                          stop/edit/regenerate
+                          stop/edit/regenerate/rename
     page.tsx, layout.tsx
   components/             Flow list (home screen), tree canvas, node cards,
                            detail panel, markdown renderer, code blocks,
@@ -80,6 +103,7 @@ src/
     db.ts                 SQLite schema + queries
     claude-runner.ts       Spawns/streams/kills the claude CLI per node
     prompt.ts              Builds each node's prompt from its ancestor chain
+    auth.ts                Passcode hashing/verification used by middleware
   types.ts
 ```
 
