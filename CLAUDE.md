@@ -183,6 +183,28 @@ background-job architecture described below.
   concurrent generation, stop/edit/regenerate, cascading delete, math/code
   rendering) rather than a checked-in test file. If you add real tests, wire
   them into `package.json` `scripts`.
+- **Touch/small-screen first.** Every UI element must work on a phone or
+  tablet with touch input, not just a laptop with a mouse — this app gets
+  used from iPhone/iPad over the LAN, not only from a desktop browser.
+  Concretely:
+  - No fixed-pixel-width layout panels for primary UI (e.g. a `w-[440px]`
+    detail pane). Use responsive Tailwind breakpoints, and when two panels
+    can't fit side by side on a narrow screen, don't just let them
+    collapse — pick an explicit narrow-screen layout (e.g. this app's
+    tree/detail toggle in `FlowView` + `TreeContext.mobileView`) rather than
+    letting a flex child get squeezed to 0 width.
+  - Don't rely on mouse-only DOM events for something a touch user also
+    needs to do. `mouseup` does not reliably fire for iOS's
+    long-press-and-drag text selection; input-agnostic events like
+    `selectionchange`, or explicit touch handling, are required for anything
+    selection- or drag-based.
+  - Anything that measures or lays out against its own container size (e.g.
+    `@xyflow/react`'s `fitView`) will get a wrong/garbage result if it's
+    ever mounted while hidden (`display:none`, 0×0) — either avoid mounting
+    it hidden, or force a remount once it becomes visible.
+  - Before calling a UI feature done, actually check it at real small-screen
+    sizes (e.g. ~390×844 for a phone, 744×1133 and 810×1080+ for tablets) —
+    don't assume a Tailwind breakpoint "just handles it."
 
 ## Known limitations / possible next steps
 
