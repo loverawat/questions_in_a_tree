@@ -24,8 +24,9 @@ anywhere else in the tree: any number of nodes can be generating at once.
 
 - **Named, saved "tree flows"** — every root question starts its own named
   tree flow, persisted to disk (SQLite) as soon as it's created. The home
-  screen lists all your saved flows; open one to keep reading/branching, or
-  start a new one. Rename or delete a flow any time.
+  screen lists all your saved flows, most-recently-*opened* first; open one
+  to keep reading/branching, or start a new one. Rename or delete a flow any
+  time.
 - **Resumes where you left off** — reopening a flow (even from a different
   device) takes you back to the node you were last reading, not the root,
   and that node opens scrolled to where you left off in it.

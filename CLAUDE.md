@@ -101,17 +101,20 @@ background-job architecture described below.
   routes both handle CRUD on the tree and stream subprocess output back to the
   browser.
 - **SQLite** (`better-sqlite3`, `data/tree.db`, gitignored) — one `nodes`
-  table: `id, parent_id, level, name, last_viewed_node_id, question,
-  highlighted_text, answer, status, error_message, started_at, created_at,
-  updated_at`. `status` is one of `pending | generating | done | error |
-  stopped`. `name` and `last_viewed_node_id` are only ever set on root nodes
-  (`parent_id IS NULL`) — a "tree flow" *is* a root node plus its
-  descendants, so flow-level metadata lives on its root row rather than a
-  separate table. Deleting a node cascades to its descendants
-  (`ON DELETE CASCADE`, `PRAGMA foreign_keys = ON`), so deleting a flow's root
-  deletes the whole flow. `db.ts` runs `ALTER TABLE ... ADD COLUMN` migration
-  guards (checked via `PRAGMA table_info`) for both of these, added after the
-  initial schema, so existing local databases pick them up without a reset.
+  table: `id, parent_id, level, name, last_viewed_node_id, last_opened_at,
+  question, highlighted_text, answer, status, error_message, started_at,
+  created_at, updated_at`. `status` is one of `pending | generating | done |
+  error | stopped`. `name`, `last_viewed_node_id`, and `last_opened_at` are
+  only ever set on root nodes (`parent_id IS NULL`) — a "tree flow" *is* a
+  root node plus its descendants, so flow-level metadata lives on its root
+  row rather than a separate table. Deleting a node cascades to its
+  descendants (`ON DELETE CASCADE`, `PRAGMA foreign_keys = ON`), so deleting
+  a flow's root deletes the whole flow. `db.ts` runs `ALTER TABLE ... ADD
+  COLUMN` migration guards (checked via `PRAGMA table_info`) for each of
+  these, added after the initial schema, so existing local databases pick
+  them up without a reset — `last_opened_at` additionally backfills from
+  `updated_at` on first run so pre-existing flows get a sane initial sort
+  position instead of tying at "never opened".
 - **`src/lib/claude-runner.ts`** — the job manager. An in-memory
   `Map<nodeId, Job>` tracks the live subprocess per generating node; a Node
   `EventEmitter` (channel = node id) broadcasts `{type: "delta", text}` and
@@ -135,8 +138,11 @@ background-job architecture described below.
   context holds *all* nodes client-side (every flow, all fetched up front)
   and owns the `EventSource` per in-flight node, so background generation
   keeps streaming regardless of which flow is open. It derives `flows: 
-  FlowSummary[]` (name, node count, most-recent update, active/error state)
-  from the flat node map for `FlowListView`, and `scopedOrder` (just the
+  FlowSummary[]` (name, node count, most-recent update, active/error state),
+  sorted by `lastOpenedAt` (most-recently-*opened* first — deliberately not
+  `updatedAt`, so a flow generating in the background finishing doesn't
+  reorder the list out from under you while you're looking at something
+  else) from the flat node map for `FlowListView`, and `scopedOrder` (just the
   active flow's subtree) for whichever flow is open. `AppShell.tsx` switches
   between `FlowListView` (the flow picker / "+ start a new flow" home
   screen) and `FlowView` (header with a rename-in-place flow name + back

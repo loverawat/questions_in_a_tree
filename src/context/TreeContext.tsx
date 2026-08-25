@@ -22,6 +22,7 @@ export interface FlowSummary {
   hasError: boolean;
   createdAt: string;
   updatedAt: string;
+  lastOpenedAt: string;
 }
 
 interface TreeContextValue {
@@ -182,9 +183,13 @@ export function TreeProvider({ children }: { children: ReactNode }) {
           hasError,
           createdAt: root.createdAt,
           updatedAt,
+          lastOpenedAt: root.lastOpenedAt || root.createdAt,
         };
       })
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      // Most-recently-opened flow first, not most-recently-updated — a flow
+      // you deliberately opened should stay at the top even if some other
+      // flow's background generation happens to finish a moment later.
+      .sort((a, b) => (a.lastOpenedAt < b.lastOpenedAt ? 1 : -1));
   }, [order, nodes, subtreeIds]);
 
   const scopedOrder = useMemo(
@@ -235,6 +240,15 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       const lastViewed = nodes[id]?.lastViewedNodeId;
       setSelectedIdRaw(lastViewed && nodes[lastViewed] ? lastViewed : id);
       setMobileView("detail");
+
+      // Track "last opened" for the flow list's sort order (separate from
+      // "last updated" — opening a flow shouldn't look like it changed).
+      const now = new Date().toISOString();
+      setNodes((prev) => {
+        const flow = prev[id];
+        return flow ? { ...prev, [id]: { ...flow, lastOpenedAt: now } } : prev;
+      });
+      fetch(`/api/nodes/${id}/open`, { method: "POST" }).catch(() => {});
     },
     [nodes]
   );

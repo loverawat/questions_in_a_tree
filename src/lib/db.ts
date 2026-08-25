@@ -44,6 +44,12 @@ if (!hasColumn("name")) db.exec("ALTER TABLE nodes ADD COLUMN name TEXT");
 if (!hasColumn("last_viewed_node_id")) {
   db.exec("ALTER TABLE nodes ADD COLUMN last_viewed_node_id TEXT");
 }
+if (!hasColumn("last_opened_at")) {
+  db.exec("ALTER TABLE nodes ADD COLUMN last_opened_at TEXT");
+  // Backfill so pre-existing flows sort by their most recent activity
+  // instead of all tying at "never opened".
+  db.exec("UPDATE nodes SET last_opened_at = updated_at WHERE parent_id IS NULL");
+}
 
 interface NodeRow {
   id: string;
@@ -51,6 +57,7 @@ interface NodeRow {
   level: number;
   name: string | null;
   last_viewed_node_id: string | null;
+  last_opened_at: string | null;
   question: string;
   highlighted_text: string | null;
   answer: string;
@@ -68,6 +75,7 @@ function toTreeNode(row: NodeRow): TreeNode {
     level: row.level,
     name: row.name,
     lastViewedNodeId: row.last_viewed_node_id,
+    lastOpenedAt: row.last_opened_at,
     question: row.question,
     highlightedText: row.highlighted_text,
     answer: row.answer,
@@ -111,8 +119,8 @@ export function createNode(input: {
 }): TreeNode {
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO nodes (id, parent_id, level, name, question, highlighted_text, answer, status, error_message, started_at, created_at, updated_at)
-     VALUES (@id, @parentId, @level, @name, @question, @highlightedText, '', 'pending', NULL, NULL, @now, @now)`
+    `INSERT INTO nodes (id, parent_id, level, name, last_opened_at, question, highlighted_text, answer, status, error_message, started_at, created_at, updated_at)
+     VALUES (@id, @parentId, @level, @name, @now, @question, @highlightedText, '', 'pending', NULL, NULL, @now, @now)`
   ).run({ name: null, ...input, now });
   return getNode(input.id)!;
 }
@@ -130,6 +138,16 @@ export function updateLastViewed(rootId: string, nodeId: string) {
   db.prepare(
     `UPDATE nodes SET last_viewed_node_id = @nodeId WHERE id = @rootId AND parent_id IS NULL`
   ).run({ rootId, nodeId });
+}
+
+// Also deliberately does not touch updated_at, for the same reason — this
+// tracks "last opened" (the flow-list sort order) as its own thing,
+// independent of "last had content activity".
+export function touchLastOpened(rootId: string) {
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE nodes SET last_opened_at = @now WHERE id = @rootId AND parent_id IS NULL`
+  ).run({ rootId, now });
 }
 
 export function markGenerating(id: string) {
