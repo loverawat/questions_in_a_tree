@@ -157,6 +157,20 @@ background-job architecture described below.
   inside `answerRef` via `Range`/`Node` containment. Verified working under
   WebKit touch emulation (Playwright `devices["iPhone 14"]`), including the
   bubble tap → composer pre-filled with the quoted excerpt.
+- **"Ask about this" opens an inline popover at the selection, not the
+  bottom composer.** Tapping the selection bubble sets `floatingComposer`
+  (position + clamped width + the quoted text) instead of the
+  `composerOpen`/bottom-of-panel state used by the plain "+ Ask a follow-up"
+  button (which has no anchor point to float near, so it keeps the bottom
+  placement). The popover reuses `QuestionForm` as-is, just positioned
+  absolutely inside the same `relative` `answerRef` container as the
+  bubble. Horizontal position is clamped in JS to the container width so it
+  never overflows on a narrow phone; vertical placement flips above vs.
+  below the selection (via a `-translate-y-full` toggle, not a computed
+  height, since popover height varies) based on remaining viewport space
+  below the selection at open time. Dismisses on outside
+  click/tap (`pointerdown` on `document`, checked against a `popoverRef`) or
+  Escape.
 
 ## Conventions
 

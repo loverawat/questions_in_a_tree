@@ -49,23 +49,31 @@ export function DetailPanel() {
   const node = selectedId ? nodes[selectedId] : null;
 
   const [composerOpen, setComposerOpen] = useState(false);
-  const [composerHighlight, setComposerHighlight] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [selectionBubble, setSelectionBubble] = useState<{
     x: number;
     y: number;
     text: string;
   } | null>(null);
+  const [floatingComposer, setFloatingComposer] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    text: string;
+    openAbove: boolean;
+  } | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const generating = node?.status === "generating";
   const elapsed = useElapsedSeconds(node?.startedAt ?? null, generating);
 
-  // Selecting a different node shouldn't leave a stale bubble from the
-  // previous one's answer pointing at a range that no longer applies.
+  // Selecting a different node shouldn't leave a stale bubble/popover from
+  // the previous one's answer pointing at a range that no longer applies.
   const [bubbleNodeId, setBubbleNodeId] = useState<string | null | undefined>(node?.id);
   if (bubbleNodeId !== node?.id) {
     setBubbleNodeId(node?.id);
     setSelectionBubble(null);
+    setFloatingComposer(null);
   }
 
   // `selectionchange` (not `mouseup`) so this works for touch-drag text
@@ -96,6 +104,25 @@ export function DetailPanel() {
     return () => document.removeEventListener("selectionchange", handleSelectionChange);
   }, []);
 
+  // Dismiss the inline "ask about this" popover on an outside click/tap or Escape.
+  useEffect(() => {
+    if (!floatingComposer) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setFloatingComposer(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFloatingComposer(null);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [floatingComposer]);
+
   if (!node) {
     return (
       <div className="flex-1 flex items-center justify-center text-sm text-[var(--text-faint)] px-6 text-center">
@@ -108,9 +135,17 @@ export function DetailPanel() {
   const hasAnswerYet = node.answer.trim().length > 0;
 
   const askAboutSelection = () => {
-    if (!selectionBubble) return;
-    setComposerHighlight(selectionBubble.text);
-    setComposerOpen(true);
+    if (!selectionBubble || !answerRef.current) return;
+    const containerRect = answerRef.current.getBoundingClientRect();
+    const width = Math.min(300, containerRect.width - 16);
+    const half = width / 2;
+    const x = Math.min(Math.max(selectionBubble.x, half + 8), containerRect.width - half - 8);
+    // Open above the selection instead of below if there isn't roughly
+    // enough room left in the viewport for the popover.
+    const selectionTopInViewport = containerRect.top + selectionBubble.y;
+    const openAbove = window.innerHeight - selectionTopInViewport < 300;
+
+    setFloatingComposer({ x, y: selectionBubble.y, width, text: selectionBubble.text, openAbove });
     setSelectionBubble(null);
     window.getSelection()?.removeAllRanges();
   };
@@ -235,6 +270,33 @@ export function DetailPanel() {
                 Ask about this
               </button>
             )}
+            {floatingComposer && (
+              <div
+                ref={popoverRef}
+                className={`absolute z-20 rounded-lg border shadow-xl p-3 ${
+                  floatingComposer.openAbove ? "-translate-y-full" : ""
+                }`}
+                style={{
+                  left: floatingComposer.x - floatingComposer.width / 2,
+                  width: floatingComposer.width,
+                  top: floatingComposer.openAbove
+                    ? floatingComposer.y - 10
+                    : floatingComposer.y + 10,
+                  background: "var(--bg-card)",
+                  borderColor: "var(--border)",
+                }}
+              >
+                <QuestionForm
+                  highlightedText={floatingComposer.text}
+                  submitLabel="Ask"
+                  onCancel={() => setFloatingComposer(null)}
+                  onSubmit={async (q) => {
+                    await createNode(node.id, q, floatingComposer.text);
+                    setFloatingComposer(null);
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -258,16 +320,11 @@ export function DetailPanel() {
         <div className="mt-5">
           {composerOpen ? (
             <QuestionForm
-              highlightedText={composerHighlight}
               submitLabel="Ask"
-              onCancel={() => {
-                setComposerOpen(false);
-                setComposerHighlight(null);
-              }}
+              onCancel={() => setComposerOpen(false)}
               onSubmit={async (q) => {
-                await createNode(node.id, q, composerHighlight);
+                await createNode(node.id, q, null);
                 setComposerOpen(false);
-                setComposerHighlight(null);
               }}
             />
           ) : (
