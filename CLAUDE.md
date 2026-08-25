@@ -147,6 +147,16 @@ background-job architecture described below.
   because `@xyflow/react`'s `fitView` measures its container at mount time —
   mounting it while `display:none` (0×0) produces a garbage viewport, so it
   needs to freshly mount once it's actually visible and sized.
+- **Text-selection detection uses `document`'s `selectionchange` event, not
+  `mouseup`.** `mouseup` only fires for a mouse-drag selection; it doesn't
+  reliably fire for the touch long-press-and-drag or double-tap-to-select
+  gestures on phones/tablets, which would silently break "Ask about this" on
+  iOS/Android. `selectionchange` fires for any selection change regardless of
+  input method (mouse, touch, keyboard, or programmatic), so one listener in
+  `DetailPanel.tsx` covers all of them; it's filtered down to selections
+  inside `answerRef` via `Range`/`Node` containment. Verified working under
+  WebKit touch emulation (Playwright `devices["iPhone 14"]`), including the
+  bubble tap → composer pre-filled with the quoted excerpt.
 
 ## Conventions
 

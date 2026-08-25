@@ -60,6 +60,42 @@ export function DetailPanel() {
   const generating = node?.status === "generating";
   const elapsed = useElapsedSeconds(node?.startedAt ?? null, generating);
 
+  // Selecting a different node shouldn't leave a stale bubble from the
+  // previous one's answer pointing at a range that no longer applies.
+  const [bubbleNodeId, setBubbleNodeId] = useState<string | null | undefined>(node?.id);
+  if (bubbleNodeId !== node?.id) {
+    setBubbleNodeId(node?.id);
+    setSelectionBubble(null);
+  }
+
+  // `selectionchange` (not `mouseup`) so this works for touch-drag text
+  // selection on phones/tablets, not just a mouse drag — mouseup never
+  // reliably fires for the native long-press-and-drag selection gesture.
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !answerRef.current || !sel.anchorNode) {
+        setSelectionBubble(null);
+        return;
+      }
+      const text = sel.toString().trim();
+      if (!text || !answerRef.current.contains(sel.anchorNode)) {
+        setSelectionBubble(null);
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      const containerRect = answerRef.current.getBoundingClientRect();
+      setSelectionBubble({
+        x: rect.left - containerRect.left + rect.width / 2,
+        y: rect.top - containerRect.top,
+        text,
+      });
+    };
+    document.addEventListener("selectionchange", handleSelectionChange);
+    return () => document.removeEventListener("selectionchange", handleSelectionChange);
+  }, []);
+
   if (!node) {
     return (
       <div className="flex-1 flex items-center justify-center text-sm text-[var(--text-faint)] px-6 text-center">
@@ -70,27 +106,6 @@ export function DetailPanel() {
 
   const children = childrenOf(node.id);
   const hasAnswerYet = node.answer.trim().length > 0;
-
-  const handleMouseUp = () => {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !answerRef.current || !sel.anchorNode) {
-      setSelectionBubble(null);
-      return;
-    }
-    const text = sel.toString().trim();
-    if (!text || !answerRef.current.contains(sel.anchorNode)) {
-      setSelectionBubble(null);
-      return;
-    }
-    const range = sel.getRangeAt(0);
-    const rect = range.getBoundingClientRect();
-    const containerRect = answerRef.current.getBoundingClientRect();
-    setSelectionBubble({
-      x: rect.left - containerRect.left + rect.width / 2,
-      y: rect.top - containerRect.top,
-      text,
-    });
-  };
 
   const askAboutSelection = () => {
     if (!selectionBubble) return;
@@ -204,7 +219,7 @@ export function DetailPanel() {
         {generating && !hasAnswerYet && <GeneratingIndicator startedAt={node.startedAt} />}
 
         {hasAnswerYet && (
-          <div className="relative" ref={answerRef} onMouseUp={handleMouseUp}>
+          <div className="relative" ref={answerRef}>
             <AnswerRenderer text={node.answer} />
             {selectionBubble && (
               <button
