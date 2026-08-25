@@ -215,6 +215,20 @@ background-job architecture described below.
   before paint). `deleteNode` cleans up the `localStorage` entries for
   whatever it deletes. Don't conflate these two — DB for "which node"
   (cross-device), `localStorage` for "how far down" (this device only).
+- **Search (`FlowListView.tsx`) is a plain client-side substring scan, no
+  backend endpoint, no search index/library.** `TreeContext` already holds
+  every node's `question`/`answer` in memory for every flow up front (it has
+  to, for background generation to keep streaming regardless of which flow
+  is open — see above), so a case-insensitive `.includes()` over `order`
+  (every node, every flow) on each keystroke is already fast enough at this
+  scale; a heavier index (Fuse.js, SQL FTS5) would be solving a scale
+  problem this app doesn't have. `findRootId()` walks a match's `parentId`
+  chain up to find which flow it belongs to (for the result's flow-name
+  label). Capped at `MAX_SEARCH_RESULTS` (50). Selecting a result calls
+  `openFlow(flowId, nodeId)` — the `targetNodeId` param added specifically
+  for this, jumping straight to that node (and persisting it as the flow's
+  new last-viewed node) rather than `openFlow`'s normal resume-last-viewed
+  behavior.
 
 ## Conventions
 

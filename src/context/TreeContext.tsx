@@ -34,7 +34,7 @@ interface TreeContextValue {
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
   activeFlowId: string | null;
-  openFlow: (id: string) => void;
+  openFlow: (id: string, targetNodeId?: string) => void;
   closeFlow: () => void;
   // Narrow-screen only: which of the tree canvas / node detail pane is
   // shown (they can't both fit side by side on a phone). Ignored at md+.
@@ -231,14 +231,21 @@ export function TreeProvider({ children }: { children: ReactNode }) {
   );
 
   const openFlow = useCallback(
-    (id: string) => {
+    // `targetNodeId` jumps straight to a specific node (e.g. a search
+    // result) instead of resuming the last-viewed position.
+    (id: string, targetNodeId?: string) => {
       setActiveFlowId(id);
-      // Resume where you left off in this flow, not always the root — but
-      // only if that node is still around (it may have been deleted). Uses
-      // the raw setter: we're loading a stored position, not creating a new
-      // one to persist.
-      const lastViewed = nodes[id]?.lastViewedNodeId;
-      setSelectedIdRaw(lastViewed && nodes[lastViewed] ? lastViewed : id);
+      if (targetNodeId && nodes[targetNodeId]) {
+        setSelectedIdRaw(targetNodeId);
+        persistLastViewed(id, targetNodeId);
+      } else {
+        // Resume where you left off, not always the root — but only if
+        // that node is still around (it may have been deleted). Raw
+        // setter: we're loading a stored position, not creating a new one
+        // to persist.
+        const lastViewed = nodes[id]?.lastViewedNodeId;
+        setSelectedIdRaw(lastViewed && nodes[lastViewed] ? lastViewed : id);
+      }
       setMobileView("detail");
 
       // Track "last opened" for the flow list's sort order (separate from
@@ -250,7 +257,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       });
       fetch(`/api/nodes/${id}/open`, { method: "POST" }).catch(() => {});
     },
-    [nodes]
+    [nodes, persistLastViewed]
   );
 
   const closeFlow = useCallback(() => {

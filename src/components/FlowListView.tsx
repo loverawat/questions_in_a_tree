@@ -1,8 +1,73 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTree, type FlowSummary } from "@/context/TreeContext";
 import { NewFlowForm } from "./NewFlowForm";
+import { statusMeta } from "@/lib/status";
+import type { TreeNode } from "@/types";
+
+function findRootId(nodes: Record<string, TreeNode>, id: string): string {
+  let cur = nodes[id];
+  while (cur?.parentId && nodes[cur.parentId]) cur = nodes[cur.parentId];
+  return cur?.id ?? id;
+}
+
+function extractSnippet(text: string, query: string, radius = 60): string {
+  const idx = text.toLowerCase().indexOf(query.toLowerCase());
+  if (idx === -1) return text.slice(0, radius * 2);
+  const start = Math.max(0, idx - radius);
+  const end = Math.min(text.length, idx + query.length + radius);
+  return (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+}
+
+function highlightMatch(text: string, query: string): ReactNode {
+  const idx = text.toLowerCase().indexOf(query.toLowerCase());
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark style={{ background: "var(--accent-soft)", color: "var(--text)" }}>
+        {text.slice(idx, idx + query.length)}
+      </mark>
+      {text.slice(idx + query.length)}
+    </>
+  );
+}
+
+interface SearchResult {
+  node: TreeNode;
+  flowId: string;
+  flowName: string;
+  matchedIn: "question" | "answer";
+  snippet: string;
+}
+
+function SearchResultRow({ result, query, onOpen }: { result: SearchResult; query: string; onOpen: () => void }) {
+  const meta = statusMeta(result.node.status);
+  return (
+    <button
+      onClick={onOpen}
+      className="w-full text-left rounded-xl border px-4 py-3 transition-colors"
+      style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}
+    >
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span className="text-[10px] uppercase tracking-wide text-[var(--text-faint)] truncate">
+          {result.flowName} · Level {result.node.level}
+        </span>
+        <span className="flex items-center gap-1 text-[10px] shrink-0" style={{ color: meta.color }}>
+          <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: meta.color }} />
+          {meta.label}
+        </span>
+      </div>
+      <div className="text-sm mb-1" style={{ color: "var(--text)" }}>
+        {result.matchedIn === "question" ? highlightMatch(result.node.question, query) : result.node.question}
+      </div>
+      {result.matchedIn === "answer" && (
+        <div className="text-xs text-[var(--text-faint)]">{highlightMatch(result.snippet, query)}</div>
+      )}
+    </button>
+  );
+}
 
 function timeAgo(iso: string) {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -123,8 +188,36 @@ function FlowCard({
   );
 }
 
+const MAX_SEARCH_RESULTS = 50;
+
 export function FlowListView() {
-  const { flows, createNode, openFlow, deleteNode, renameFlow } = useTree();
+  const { nodes, order, flows, createNode, openFlow, deleteNode, renameFlow } = useTree();
+  const [query, setQuery] = useState("");
+  const trimmedQuery = query.trim();
+
+  const searchResults = useMemo<SearchResult[]>(() => {
+    if (!trimmedQuery) return [];
+    const q = trimmedQuery.toLowerCase();
+    const results: SearchResult[] = [];
+    for (const id of order) {
+      const node = nodes[id];
+      if (!node) continue;
+      const inQuestion = node.question.toLowerCase().includes(q);
+      const inAnswer = !inQuestion && node.answer.toLowerCase().includes(q);
+      if (!inQuestion && !inAnswer) continue;
+      const flowId = findRootId(nodes, id);
+      const flow = nodes[flowId];
+      results.push({
+        node,
+        flowId,
+        flowName: flow?.name || flow?.question || "Untitled flow",
+        matchedIn: inQuestion ? "question" : "answer",
+        snippet: inAnswer ? extractSnippet(node.answer, q) : "",
+      });
+      if (results.length >= MAX_SEARCH_RESULTS) break;
+    }
+    return results;
+  }, [trimmedQuery, order, nodes]);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -136,37 +229,72 @@ export function FlowListView() {
           background no matter which one you have open.
         </p>
 
-        <div
-          className="rounded-xl border px-4 py-3.5 mb-8"
-          style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}
-        >
-          <NewFlowForm
-            onSubmit={async (name, question) => {
-              await createNode(null, question, null, name || null);
-            }}
-          />
-        </div>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search questions and answers across all flows…"
+          className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none mb-6"
+          style={{ background: "var(--bg-card)", borderColor: "var(--border)", color: "var(--text)" }}
+        />
 
-        {flows.length > 0 && (
+        {trimmedQuery ? (
           <>
             <div className="text-[10px] uppercase tracking-wide text-[var(--text-faint)] mb-2">
-              Saved tree flows ({flows.length})
+              {searchResults.length} result{searchResults.length === 1 ? "" : "s"}
+              {searchResults.length === MAX_SEARCH_RESULTS ? "+" : ""} for &ldquo;{trimmedQuery}&rdquo;
             </div>
-            <div className="flex flex-col gap-2.5">
-              {flows.map((flow) => (
-                <FlowCard
-                  key={flow.id}
-                  flow={flow}
-                  onOpen={() => openFlow(flow.id)}
-                  onDelete={() => {
-                    if (confirm(`Delete "${flow.name}" and all of its follow-ups?`)) {
-                      deleteNode(flow.id);
-                    }
-                  }}
-                  onRename={(name) => renameFlow(flow.id, name)}
-                />
-              ))}
+            {searchResults.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {searchResults.map((r) => (
+                  <SearchResultRow
+                    key={r.node.id}
+                    result={r}
+                    query={trimmedQuery}
+                    onOpen={() => openFlow(r.flowId, r.node.id)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--text-faint)]">
+                No matches in any flow&apos;s questions or answers.
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <div
+              className="rounded-xl border px-4 py-3.5 mb-8"
+              style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}
+            >
+              <NewFlowForm
+                onSubmit={async (name, question) => {
+                  await createNode(null, question, null, name || null);
+                }}
+              />
             </div>
+
+            {flows.length > 0 && (
+              <>
+                <div className="text-[10px] uppercase tracking-wide text-[var(--text-faint)] mb-2">
+                  Saved tree flows ({flows.length})
+                </div>
+                <div className="flex flex-col gap-2.5">
+                  {flows.map((flow) => (
+                    <FlowCard
+                      key={flow.id}
+                      flow={flow}
+                      onOpen={() => openFlow(flow.id)}
+                      onDelete={() => {
+                        if (confirm(`Delete "${flow.name}" and all of its follow-ups?`)) {
+                          deleteNode(flow.id);
+                        }
+                      }}
+                      onRename={(name) => renameFlow(flow.id, name)}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

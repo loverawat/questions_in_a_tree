@@ -30,6 +30,10 @@ anywhere else in the tree: any number of nodes can be generating at once.
 - **Resumes where you left off** — reopening a flow (even from a different
   device) takes you back to the node you were last reading, not the root,
   and that node opens scrolled to where you left off in it.
+- **Search across every flow** — the home screen's search box matches
+  questions and answers in every saved flow at once (not just flow names),
+  with a highlighted snippet showing where it matched; clicking a result
+  jumps straight to that node.
 - **Branching follow-ups** — ask about a highlighted excerpt of an answer, or
   just ask a fresh follow-up with no selection; both become child nodes.
 - **Live streaming answers** — powered by the `claude` CLI's `stream-json`
