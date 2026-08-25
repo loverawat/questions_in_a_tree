@@ -47,7 +47,6 @@ anywhere else in the tree: any number of nodes can be generating at once.
 ## Getting started
 
 ```bash
-cp .env.example .env.local   # set APP_PASSCODE in there — see below
 npm install
 npm run dev
 ```
@@ -55,30 +54,19 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000). Ask a question to start
 a tree.
 
-## Passcode gate
-
-Every route — pages and API alike — is behind a simple passcode
-(`src/middleware.ts`). This exists because `next dev` listens on your whole
-LAN by default (it prints a "Network: http://<your-ip>:3000" URL), so without
-a gate anyone on the same WiFi could open the app. Set the passcode in
-`.env.local` (gitignored, never committed):
-
-```
-APP_PASSCODE=your-passcode-here
-```
-
-If it's not set, `/login` will tell you so instead of silently failing. This
-is a lightweight deterrent for a personal LAN tool, not hardened security —
-it doesn't encrypt traffic (that's just whatever your WiFi already does) and
-the cookie is a long-lived hash of the passcode, not a rotating session. For
-real security (e.g. using this away from home), put it behind something like
-Tailscale instead.
-
 ## Opening it from another device (e.g. your phone)
 
 `next dev` listens on all network interfaces, so it's already reachable from
-other devices on the same WiFi — you just need an address for it. Two things
-to know:
+other devices on the same WiFi — you just need an address for it. Three
+things to know:
+
+- **There is no login.** `next dev` binds to your whole LAN by default (it
+  prints a "Network: http://<your-ip>:3000" URL), and this app has no
+  authentication in front of it — anyone on the same WiFi who knows or scans
+  for that address can open it, read your saved tree flows, ask questions on
+  your `claude` usage, or delete things. Fine for a trusted home network used
+  only by you; if that's not your situation, put it behind something like
+  Tailscale instead of relying on WiFi privacy alone.
 
 - Next.js blocks a dev server's JS/HMR assets when the page is loaded from an
   origin other than `localhost`, unless that origin is explicitly allowed —
@@ -111,10 +99,7 @@ the reasoning behind it.
 
 ```
 src/
-  middleware.ts            Passcode gate — runs in front of every route
   app/
-    login/page.tsx         Passcode entry screen
-    api/login, api/logout   Set/clear the auth cookie
     api/nodes/...        API routes: create/read/delete nodes, SSE stream,
                           stop/edit/regenerate/rename
     page.tsx, layout.tsx
@@ -126,7 +111,6 @@ src/
     db.ts                 SQLite schema + queries
     claude-runner.ts       Spawns/streams/kills the claude CLI per node
     prompt.ts              Builds each node's prompt from its ancestor chain
-    auth.ts                Passcode hashing/verification used by middleware
   types.ts
 ```
 

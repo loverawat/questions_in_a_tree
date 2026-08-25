@@ -3,7 +3,6 @@
 import { useTree } from "@/context/TreeContext";
 import { FlowListView } from "./FlowListView";
 import { FlowView } from "./FlowView";
-import { LogoutButton } from "./LogoutButton";
 
 export function AppShell() {
   const { loading, activeFlowId } = useTree();
@@ -16,10 +15,5 @@ export function AppShell() {
     );
   }
 
-  return (
-    <>
-      {activeFlowId ? <FlowView /> : <FlowListView />}
-      <LogoutButton />
-    </>
-  );
+  return activeFlowId ? <FlowView /> : <FlowListView />;
 }

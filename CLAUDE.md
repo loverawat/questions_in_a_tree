@@ -77,30 +77,26 @@ background-job architecture described below.
 
 ## Architecture
 
-- **Passcode gate** (`src/middleware.ts` + `src/lib/auth.ts`). `next dev`
-  binds to all network interfaces by default (it prints a "Network:
-  http://<lan-ip>:3000" URL), so anyone on the same WiFi could otherwise reach
-  it. Middleware checks an httpOnly cookie (SHA-256 of the `APP_PASSCODE` env
-  var, via Web Crypto so it works in both the Edge middleware runtime and
-  Node route handlers) on every request; unauthenticated page requests
-  redirect to `/login`, unauthenticated API requests get a 401. `/login` and
-  `POST /api/login` (which sets the cookie) and `POST /api/logout` (which
-  clears it) are excluded from the gate via the middleware `matcher`. The
-  passcode itself lives only in `.env.local` (gitignored) — see
-  `.env.example`. This is a lightweight deterrent, not hardened security: no
-  rate limiting, no session rotation, and it doesn't add any transport
-  encryption beyond whatever the network already provides.
-- **`allowedDevOrigins` (`next.config.ts`) — separate mechanism from the
-  passcode gate, don't conflate them.** This one only controls whether the
-  browser is allowed to fetch the dev server's JS/HMR chunks when the page
-  was loaded from a non-`localhost` origin; it has nothing to do with
-  authentication (removing the passcode gate wouldn't touch this, and vice
-  versa). It's set to the machine's mDNS/Bonjour hostname
-  (`<hostname>.local`, from `scutil --get LocalHostName` on macOS) rather
-  than a LAN IP, specifically so it survives switching WiFi networks without
-  a code edit — the hostname is constant, the IP isn't. Falls back to
-  needing the LAN IP added instead only on networks that block mDNS
-  multicast (some corporate/guest WiFi).
+- **No authentication, by deliberate choice — this is exposed to your whole
+  LAN.** `next dev` binds to all network interfaces by default (it prints a
+  "Network: http://<lan-ip>:3000" URL), and there's no login in front of it,
+  so anyone on the same WiFi can reach it. A passcode gate (middleware +
+  cookie) existed earlier in this project's history and was deliberately
+  removed at the user's request to simplify phone/tablet access, with the
+  tradeoff made explicit at the time. If you re-add auth, keep it as a
+  separate concern from `allowedDevOrigins` below — they're unrelated
+  mechanisms (one's about who can use the app, the other's about whether the
+  dev server's JS loads at all), and conflating them wastes time debugging.
+- **`allowedDevOrigins` (`next.config.ts`).** Controls whether the browser is
+  allowed to fetch the dev server's JS/HMR chunks when the page was loaded
+  from a non-`localhost` origin — without it, a phone/tablet on the LAN gets
+  a page that looks like it loaded but has no working JS (buttons do
+  nothing). Set to the machine's mDNS/Bonjour hostname (`<hostname>.local`,
+  from `scutil --get LocalHostName` on macOS) rather than a LAN IP,
+  specifically so it survives switching WiFi networks without a code edit —
+  the hostname is constant, the IP isn't. Falls back to needing the LAN IP
+  added instead only on networks that block mDNS multicast (some
+  corporate/guest WiFi).
 - **Next.js (App Router, TypeScript)** — one codebase, one dev server. API
   routes both handle CRUD on the tree and stream subprocess output back to the
   browser.
@@ -256,11 +252,9 @@ background-job architecture described below.
 ## Running it
 
 ```bash
-cp .env.example .env.local   # set APP_PASSCODE
-npm run dev                  # http://localhost:3000
+npm run dev       # http://localhost:3000
 ```
 
 Requires the `claude` CLI to be installed and authenticated (same as any
 normal Claude Code usage) — the app shells out to whatever `claude` resolves
-to on `PATH`. Also requires `APP_PASSCODE` set in `.env.local` — without it,
-`/login` always fails (see Architecture above).
+to on `PATH`.
