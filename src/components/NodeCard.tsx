@@ -4,21 +4,7 @@ import { memo, useEffect, useState } from "react";
 import { Handle, Position } from "@xyflow/react";
 import type { TreeNode } from "@/types";
 import { useTree } from "@/context/TreeContext";
-
-function statusMeta(status: TreeNode["status"]) {
-  switch (status) {
-    case "pending":
-      return { label: "Queued", color: "var(--text-faint)" };
-    case "generating":
-      return { label: "Generating", color: "var(--accent)" };
-    case "done":
-      return { label: "Done", color: "var(--green)" };
-    case "error":
-      return { label: "Error", color: "var(--red)" };
-    case "stopped":
-      return { label: "Stopped", color: "var(--amber)" };
-  }
-}
+import { statusMeta } from "@/lib/status";
 
 function useElapsed(startedAt: string | null, active: boolean) {
   const [elapsed, setElapsed] = useState(0);

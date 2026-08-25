@@ -226,8 +226,11 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       const { node } = await res.json();
       upsertNode(node);
       openStream(node.id);
+      // A brand-new tree flow has nothing else to stay on, so jump to it.
+      // A follow-up, though, is asked *while reading* something — stay put
+      // and let it generate in the background; it shows live in the
+      // Follow-ups list and the tree canvas either way.
       if (!parentId) openFlow(node.id);
-      else setSelectedId(node.id);
       return node as TreeNode;
     },
     [upsertNode, openStream, openFlow]

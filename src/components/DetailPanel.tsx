@@ -5,6 +5,7 @@ import { useTree } from "@/context/TreeContext";
 import { AnswerRenderer } from "./AnswerRenderer";
 import { QuestionForm } from "./QuestionForm";
 import { GeneratingIndicator } from "./GeneratingIndicator";
+import { statusMeta } from "@/lib/status";
 
 function useElapsedSeconds(startedAt: string | null, active: boolean) {
   const [elapsed, setElapsed] = useState(0);
@@ -344,16 +345,31 @@ export function DetailPanel() {
               Follow-ups ({children.length})
             </div>
             <div className="flex flex-col gap-1.5">
-              {children.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setSelectedId(c.id)}
-                  className="text-left text-xs px-3 py-2 rounded-md border truncate transition-colors"
-                  style={{ borderColor: "var(--border)", background: "var(--bg-elevated)" }}
-                >
-                  {c.question}
-                </button>
-              ))}
+              {children.map((c) => {
+                const meta = statusMeta(c.status);
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setSelectedId(c.id)}
+                    className="flex items-center justify-between gap-2 text-left text-xs px-3 py-2 rounded-md border transition-colors"
+                    style={{ borderColor: "var(--border)", background: "var(--bg-elevated)" }}
+                  >
+                    <span className="truncate">{c.question}</span>
+                    <span
+                      className="flex items-center gap-1 shrink-0"
+                      style={{ color: meta.color }}
+                    >
+                      <span
+                        className={`inline-block w-1.5 h-1.5 rounded-full ${
+                          c.status === "generating" ? "generating-ring" : ""
+                        }`}
+                        style={{ background: meta.color }}
+                      />
+                      {meta.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

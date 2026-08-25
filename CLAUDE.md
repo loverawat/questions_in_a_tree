@@ -171,6 +171,17 @@ background-job architecture described below.
   below the selection at open time. Dismisses on outside
   click/tap (`pointerdown` on `document`, checked against a `popoverRef`) or
   Escape.
+- **Asking a follow-up does not navigate you to it.** `TreeContext.createNode`
+  only auto-selects the new node for a brand-new root (`openFlow`, which has
+  nothing else to "stay on"); for a follow-up (`parentId` set) it just
+  upserts the node and opens its SSE stream, leaving `selectedId` — and thus
+  what's shown in `DetailPanel` — untouched. This matters because a
+  follow-up is asked *while reading* something; jumping away from that mid-
+  read would defeat the point of the inline popover above it. Progress is
+  still visible without navigating: the Follow-ups list in `DetailPanel`
+  shows a live status dot + label per child (shared `statusMeta()` in
+  `src/lib/status.ts`, also used by `NodeCard`), and the tree canvas shows
+  the new node generating too.
 
 ## Conventions
 
