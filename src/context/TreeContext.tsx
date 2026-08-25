@@ -59,7 +59,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
   const [nodes, setNodes] = useState<Record<string, TreeNode>>({});
   const [order, setOrder] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedIdRaw] = useState<string | null>(null);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<"tree" | "detail">("detail");
   const streamsRef = useRef<Map<string, EventSource>>(new Map());
@@ -192,11 +192,52 @@ export function TreeProvider({ children }: { children: ReactNode }) {
     [activeFlowId, subtreeIds]
   );
 
-  const openFlow = useCallback((id: string) => {
-    setActiveFlowId(id);
-    setSelectedId(id);
-    setMobileView("detail");
+  // Persist which node is being read within a flow, so reopening that flow
+  // later (possibly on another device) resumes there instead of the root.
+  // Local state updates immediately (so re-opening within this same session
+  // is instant and correct); the network write is debounced so clicking
+  // around quickly doesn't spam the API.
+  const lastViewedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistLastViewed = useCallback((flowId: string, nodeId: string) => {
+    setNodes((prev) => {
+      const flow = prev[flowId];
+      if (!flow || flow.lastViewedNodeId === nodeId) return prev;
+      return { ...prev, [flowId]: { ...flow, lastViewedNodeId: nodeId } };
+    });
+    if (lastViewedTimerRef.current) clearTimeout(lastViewedTimerRef.current);
+    lastViewedTimerRef.current = setTimeout(() => {
+      fetch(`/api/nodes/${flowId}/last-viewed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nodeId }),
+      }).catch(() => {});
+    }, 400);
   }, []);
+
+  // The public setter: used whenever something actively navigates to a node
+  // (canvas tap, Follow-ups list, etc.), so it also records that as the
+  // flow's last-viewed node.
+  const setSelectedId = useCallback(
+    (id: string | null) => {
+      setSelectedIdRaw(id);
+      if (activeFlowId && id) persistLastViewed(activeFlowId, id);
+    },
+    [activeFlowId, persistLastViewed]
+  );
+
+  const openFlow = useCallback(
+    (id: string) => {
+      setActiveFlowId(id);
+      // Resume where you left off in this flow, not always the root — but
+      // only if that node is still around (it may have been deleted). Uses
+      // the raw setter: we're loading a stored position, not creating a new
+      // one to persist.
+      const lastViewed = nodes[id]?.lastViewedNodeId;
+      setSelectedIdRaw(lastViewed && nodes[lastViewed] ? lastViewed : id);
+      setMobileView("detail");
+    },
+    [nodes]
+  );
 
   const closeFlow = useCallback(() => {
     setActiveFlowId(null);
@@ -281,17 +322,20 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       const res = await fetch(`/api/nodes/${id}`, { method: "DELETE" });
       const { deletedIds } = (await res.json()) as { deletedIds?: string[] };
       if (deletedIds) {
+        for (const did of deletedIds) localStorage.removeItem(`qit:scroll:${did}`);
         setNodes((prev) => {
           const next = { ...prev };
           for (const did of deletedIds) delete next[did];
           return next;
         });
         setOrder((prev) => prev.filter((oid) => !deletedIds.includes(oid)));
-        setSelectedId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
+        // Raw setter: clearing a deleted selection isn't "navigating to"
+        // anything, so there's nothing to persist as last-viewed.
+        if (selectedId && deletedIds.includes(selectedId)) setSelectedIdRaw(null);
         setActiveFlowId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
       }
     },
-    []
+    [selectedId]
   );
 
   const renameFlowFn = useCallback(

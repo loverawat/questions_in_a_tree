@@ -34,12 +34,15 @@ CREATE TABLE IF NOT EXISTS nodes (
 CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id);
 `);
 
-// Migration: `name` was added after the initial schema (root nodes only —
-// a "tree flow" is a root node plus its descendants). Guard with a column
+// Migrations: columns added after the initial schema. Guard with a column
 // check since better-sqlite3 won't add columns via CREATE TABLE IF NOT EXISTS.
 const existingColumns = db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>;
-if (!existingColumns.some((c) => c.name === "name")) {
-  db.exec("ALTER TABLE nodes ADD COLUMN name TEXT");
+const hasColumn = (name: string) => existingColumns.some((c) => c.name === name);
+// Root nodes only — a "tree flow" is a root node plus its descendants, so
+// flow-level metadata (name, last-viewed) lives on the root row.
+if (!hasColumn("name")) db.exec("ALTER TABLE nodes ADD COLUMN name TEXT");
+if (!hasColumn("last_viewed_node_id")) {
+  db.exec("ALTER TABLE nodes ADD COLUMN last_viewed_node_id TEXT");
 }
 
 interface NodeRow {
@@ -47,6 +50,7 @@ interface NodeRow {
   parent_id: string | null;
   level: number;
   name: string | null;
+  last_viewed_node_id: string | null;
   question: string;
   highlighted_text: string | null;
   answer: string;
@@ -63,6 +67,7 @@ function toTreeNode(row: NodeRow): TreeNode {
     parentId: row.parent_id,
     level: row.level,
     name: row.name,
+    lastViewedNodeId: row.last_viewed_node_id,
     question: row.question,
     highlightedText: row.highlighted_text,
     answer: row.answer,
@@ -117,6 +122,14 @@ export function renameFlow(id: string, name: string) {
   db.prepare(
     `UPDATE nodes SET name = @name, updated_at = @now WHERE id = @id AND parent_id IS NULL`
   ).run({ id, name, now });
+}
+
+// Deliberately does not touch updated_at — just viewing a node isn't
+// "activity" and shouldn't reorder the flow list or look like a change.
+export function updateLastViewed(rootId: string, nodeId: string) {
+  db.prepare(
+    `UPDATE nodes SET last_viewed_node_id = @nodeId WHERE id = @rootId AND parent_id IS NULL`
+  ).run({ rootId, nodeId });
 }
 
 export function markGenerating(id: string) {

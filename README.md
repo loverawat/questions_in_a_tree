@@ -26,6 +26,9 @@ anywhere else in the tree: any number of nodes can be generating at once.
   tree flow, persisted to disk (SQLite) as soon as it's created. The home
   screen lists all your saved flows; open one to keep reading/branching, or
   start a new one. Rename or delete a flow any time.
+- **Resumes where you left off** — reopening a flow (even from a different
+  device) takes you back to the node you were last reading, not the root,
+  and that node opens scrolled to where you left off in it.
 - **Branching follow-ups** — ask about a highlighted excerpt of an answer, or
   just ask a fresh follow-up with no selection; both become child nodes.
 - **Live streaming answers** — powered by the `claude` CLI's `stream-json`

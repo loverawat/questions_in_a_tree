@@ -5,6 +5,7 @@ export interface TreeNode {
   parentId: string | null;
   level: number;
   name: string | null;
+  lastViewedNodeId: string | null;
   question: string;
   highlightedText: string | null;
   answer: string;

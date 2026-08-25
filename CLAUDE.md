@@ -101,16 +101,17 @@ background-job architecture described below.
   routes both handle CRUD on the tree and stream subprocess output back to the
   browser.
 - **SQLite** (`better-sqlite3`, `data/tree.db`, gitignored) — one `nodes`
-  table: `id, parent_id, level, name, question, highlighted_text, answer,
-  status, error_message, started_at, created_at, updated_at`. `status` is one
-  of `pending | generating | done | error | stopped`. `name` is only ever set
-  on root nodes (`parent_id IS NULL`) — a "tree flow" *is* a root node plus
-  its descendants, so the flow's name lives on its root row rather than a
+  table: `id, parent_id, level, name, last_viewed_node_id, question,
+  highlighted_text, answer, status, error_message, started_at, created_at,
+  updated_at`. `status` is one of `pending | generating | done | error |
+  stopped`. `name` and `last_viewed_node_id` are only ever set on root nodes
+  (`parent_id IS NULL`) — a "tree flow" *is* a root node plus its
+  descendants, so flow-level metadata lives on its root row rather than a
   separate table. Deleting a node cascades to its descendants
   (`ON DELETE CASCADE`, `PRAGMA foreign_keys = ON`), so deleting a flow's root
-  deletes the whole flow. `db.ts` runs a one-line `ALTER TABLE ... ADD COLUMN`
-  migration guard for `name` (checked via `PRAGMA table_info`) so existing
-  local databases pick it up without a reset.
+  deletes the whole flow. `db.ts` runs `ALTER TABLE ... ADD COLUMN` migration
+  guards (checked via `PRAGMA table_info`) for both of these, added after the
+  initial schema, so existing local databases pick them up without a reset.
 - **`src/lib/claude-runner.ts`** — the job manager. An in-memory
   `Map<nodeId, Job>` tracks the live subprocess per generating node; a Node
   `EventEmitter` (channel = node id) broadcasts `{type: "delta", text}` and
@@ -189,6 +190,25 @@ background-job architecture described below.
   shows a live status dot + label per child (shared `statusMeta()` in
   `src/lib/status.ts`, also used by `NodeCard`), and the tree canvas shows
   the new node generating too.
+- **Reopening a flow resumes where you left off — two different mechanisms
+  for two different kinds of "position," deliberately split by where they
+  live.** *Which node* you were reading is meaningful across devices (read
+  on your laptop, resume on your phone), so it's persisted server-side: the
+  root row's `last_viewed_node_id` (`POST /api/nodes/[id]/last-viewed`).
+  `TreeContext`'s public `setSelectedId` is a wrapper around the raw
+  `useState` setter that also calls `persistLastViewed` (updates local
+  `nodes` state immediately so re-opening within the same session is
+  correct even before the debounced ~400ms network write lands);
+  `openFlow` reads it back, falling back to the root if that node no longer
+  exists (deleted) or there's no history yet. *Scroll position within* a
+  node's answer is device/viewport-specific — the same pixel offset means a
+  different reading position on a phone vs. a laptop — so that's kept out
+  of the database entirely and stored in `localStorage` per node id
+  (`qit:scroll:<nodeId>`, debounced ~200ms on scroll, restored via
+  `useLayoutEffect` keyed on `node?.id` in `DetailPanel` so it applies
+  before paint). `deleteNode` cleans up the `localStorage` entries for
+  whatever it deletes. Don't conflate these two — DB for "which node"
+  (cross-device), `localStorage` for "how far down" (this device only).
 
 ## Conventions
 

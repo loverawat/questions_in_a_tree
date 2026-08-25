@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTree } from "@/context/TreeContext";
 import { AnswerRenderer } from "./AnswerRenderer";
 import { QuestionForm } from "./QuestionForm";
@@ -65,8 +65,21 @@ export function DetailPanel() {
   } | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generating = node?.status === "generating";
   const elapsed = useElapsedSeconds(node?.startedAt ?? null, generating);
+
+  // Each node remembers its own read position independently (device-local —
+  // scroll offsets aren't meaningful across different screen sizes). Restore
+  // it whenever we switch to viewing a node, before paint so there's no
+  // flash of the wrong scroll position.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !node?.id) return;
+    const saved = localStorage.getItem(`qit:scroll:${node.id}`);
+    el.scrollTop = saved ? Number(saved) : 0;
+  }, [node?.id]);
 
   // Selecting a different node shouldn't leave a stale bubble/popover from
   // the previous one's answer pointing at a range that no longer applies.
@@ -156,6 +169,15 @@ export function DetailPanel() {
     setEditing(true);
   };
 
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    scrollSaveTimerRef.current = setTimeout(() => {
+      localStorage.setItem(`qit:scroll:${node.id}`, String(el.scrollTop));
+    }, 200);
+  };
+
   return (
     <div className="flex-1 flex flex-col h-full min-w-0">
       <div
@@ -215,7 +237,7 @@ export function DetailPanel() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 py-4">
+      <div className="flex-1 overflow-y-auto px-5 py-4" ref={scrollRef} onScroll={handleScroll}>
         {node.highlightedText && (
           <div
             className="text-xs mb-3 px-3 py-2 rounded-md border-l-2"
