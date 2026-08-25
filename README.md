@@ -76,19 +76,26 @@ Tailscale instead.
 
 ## Opening it from another device (e.g. your phone)
 
-`next dev` listens on all network interfaces, so opening
-`http://<your-laptop's-LAN-IP>:3000` from another device on the same WiFi
-reaches the same app. Two things to know:
+`next dev` listens on all network interfaces, so it's already reachable from
+other devices on the same WiFi — you just need an address for it. Two things
+to know:
 
 - Next.js blocks a dev server's JS/HMR assets when the page is loaded from an
   origin other than `localhost`, unless that origin is explicitly allowed —
   otherwise the page looks like it loads but nothing on it is interactive
-  (buttons do nothing, forms don't submit). Add your machine's LAN IP to
-  `allowedDevOrigins` in `next.config.ts` (already set to a placeholder IP;
-  update it if yours differs — check with `ipconfig getifaddr en0` on macOS).
-- Chrome will show "Not secure" in the address bar — that's expected and just
-  means the connection is plain HTTP (normal for local dev), not a sign
-  anything is broken.
+  (buttons do nothing, forms don't submit). `next.config.ts` allows the
+  laptop's mDNS/Bonjour hostname (`http://<your-mac-hostname>.local:3000` —
+  find yours with `scutil --get LocalHostName` on macOS) rather than a LAN
+  IP, since the hostname stays the same across every WiFi network while the
+  IP changes on each one. Update `allowedDevOrigins` only if you rename the
+  machine, not when you switch networks. (mDNS needs both devices on the
+  same WiFi and multicast not blocked — true for typical home networks, not
+  guaranteed on locked-down corporate/guest ones; if `.local` ever doesn't
+  resolve, fall back to the LAN IP shown in the terminal's "Network:" line
+  and add that IP to `allowedDevOrigins` instead.)
+- Chrome/Safari will show "Not secure" in the address bar — that's expected
+  and just means the connection is plain HTTP (normal for local dev), not a
+  sign anything is broken.
 
 ## Tech stack
 

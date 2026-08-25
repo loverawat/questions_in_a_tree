@@ -90,6 +90,17 @@ background-job architecture described below.
   `.env.example`. This is a lightweight deterrent, not hardened security: no
   rate limiting, no session rotation, and it doesn't add any transport
   encryption beyond whatever the network already provides.
+- **`allowedDevOrigins` (`next.config.ts`) — separate mechanism from the
+  passcode gate, don't conflate them.** This one only controls whether the
+  browser is allowed to fetch the dev server's JS/HMR chunks when the page
+  was loaded from a non-`localhost` origin; it has nothing to do with
+  authentication (removing the passcode gate wouldn't touch this, and vice
+  versa). It's set to the machine's mDNS/Bonjour hostname
+  (`<hostname>.local`, from `scutil --get LocalHostName` on macOS) rather
+  than a LAN IP, specifically so it survives switching WiFi networks without
+  a code edit — the hostname is constant, the IP isn't. Falls back to
+  needing the LAN IP added instead only on networks that block mDNS
+  multicast (some corporate/guest WiFi).
 - **Next.js (App Router, TypeScript)** — one codebase, one dev server. API
   routes both handle CRUD on the tree and stream subprocess output back to the
   browser.
