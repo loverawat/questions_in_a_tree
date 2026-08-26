@@ -34,6 +34,10 @@ anywhere else in the tree: any number of nodes can be generating at once.
   questions and answers in every saved flow at once (not just flow names),
   with a highlighted snippet showing where it matched; clicking a result
   jumps straight to that node.
+- **Folders** — nest flows into folders and subfolders (to any depth) to
+  keep things organized as they grow. A new flow lands in whichever folder
+  you're currently browsing; existing flows can be moved between folders any
+  time. Deleting a folder deletes everything inside it, with confirmation.
 - **Branching follow-ups** — ask about a highlighted excerpt of an answer, or
   just ask a fresh follow-up with no selection; both become child nodes.
 - **Live streaming answers** — powered by the `claude` CLI's `stream-json`
@@ -109,12 +113,13 @@ the reasoning behind it.
 src/
   app/
     api/nodes/...        API routes: create/read/delete nodes, SSE stream,
-                          stop/edit/regenerate/rename
+                          stop/edit/regenerate/rename/move
+    api/folders/...       API routes: create/rename/delete folders
     page.tsx, layout.tsx
-  components/             Flow list (home screen), tree canvas, node cards,
-                           detail panel, markdown renderer, code blocks,
-                           question forms
-  context/TreeContext.tsx Client-side tree state + SSE subscriptions
+  components/             Flow list (home screen), folders, tree canvas,
+                           node cards, detail panel, markdown renderer,
+                           code blocks, question forms
+  context/TreeContext.tsx Client-side tree + folder state, SSE subscriptions
   lib/
     db.ts                 SQLite schema + queries
     claude-runner.ts       Spawns/streams/kills the claude CLI per node
@@ -127,7 +132,8 @@ src/
 - Single local user — no auth, no multi-device sync.
 - If the dev server restarts mid-generation, that node stays stuck at
   "generating" (Stop + Regenerate it to recover).
-- No search, filter, or export yet.
+- No export yet. See [`future_work.md`](./future_work.md) for deferred
+  features (currently: moving a folder into another folder).
 
 ## License
 

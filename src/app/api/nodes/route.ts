@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { createNode, getNode, listNodes } from "@/lib/db";
+import { createNode, getFolder, getNode, listNodes } from "@/lib/db";
 import { startGeneration } from "@/lib/claude-runner";
 
 export async function GET() {
@@ -29,10 +29,16 @@ export async function POST(req: NextRequest) {
     level = parent.level + 1;
   }
 
-  // Only root nodes (a "tree flow") carry a name. Fall back to the question
-  // text so every flow has something to show in the flow list.
+  // Only root nodes (a "tree flow") carry a name or a folder. Fall back to
+  // the question text so every flow has something to show in the flow list.
   const rawName = typeof body?.name === "string" ? body.name.trim() : "";
   const name = parentId ? null : rawName || question.slice(0, 60);
+
+  const rawFolderId = typeof body?.folderId === "string" && body.folderId ? body.folderId : null;
+  if (rawFolderId && !getFolder(rawFolderId)) {
+    return NextResponse.json({ error: "folder not found" }, { status: 404 });
+  }
+  const folderId = parentId ? null : rawFolderId;
 
   const node = createNode({
     id: randomUUID(),
@@ -41,6 +47,7 @@ export async function POST(req: NextRequest) {
     question,
     highlightedText,
     name,
+    folderId,
   });
 
   startGeneration(node.id);

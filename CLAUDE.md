@@ -115,6 +115,28 @@ background-job architecture described below.
   them up without a reset — `last_opened_at` additionally backfills from
   `updated_at` on first run so pre-existing flows get a sane initial sort
   position instead of tying at "never opened".
+- **Folders are a separate table, purely for organizing flows on the home
+  screen — never involved in a node's ancestor/descendant relationships.**
+  `folders(id, parent_folder_id, name, created_at, updated_at)`, self-
+  referencing the same way `nodes.parent_id` does, so nesting to any depth
+  falls out for free. `nodes.folder_id` (nullable, root nodes only — same
+  convention as `name`) says which folder a flow sits directly in; `NULL`
+  means top-level. Both `folders.parent_folder_id` and `nodes.folder_id` are
+  `ON DELETE CASCADE`, added via `ALTER TABLE ... ADD COLUMN` for the
+  latter — deleting a folder cascades through subfolders *and* through any
+  flows directly inside them, which then cascades *again* via
+  `nodes.parent_id` to delete each flow's entire descendant tree, all from
+  one `DELETE FROM folders WHERE id = ?`. This multi-hop cascade was
+  verified directly against better-sqlite3 before relying on it (folders →
+  flows → follow-ups → follow-ups-of-follow-ups, one delete, everything
+  gone) — see the `DELETE /api/folders/[id]` route, which stops any live
+  generation for everything about to disappear before issuing that delete.
+  Moving a flow between folders (`POST /api/nodes/[id]/move`, root nodes
+  only) and creating a folder both deliberately skip `updated_at`, same
+  reasoning as `last_viewed_node_id`/`last_opened_at` above — organizing
+  isn't "activity". Moving a *folder* into another folder isn't implemented
+  (needs cycle prevention that creating-in-place and flow-moves don't) — see
+  `future_work.md`.
 - **`src/lib/claude-runner.ts`** — the job manager. An in-memory
   `Map<nodeId, Job>` tracks the live subprocess per generating node; a Node
   `EventEmitter` (channel = node id) broadcasts `{type: "delta", text}` and
@@ -143,7 +165,12 @@ background-job architecture described below.
   `updatedAt`, so a flow generating in the background finishing doesn't
   reorder the list out from under you while you're looking at something
   else) from the flat node map for `FlowListView`, and `scopedOrder` (just the
-  active flow's subtree) for whichever flow is open. `AppShell.tsx` switches
+  active flow's subtree) for whichever flow is open. `currentFolderId` is
+  separate from `activeFlowId` — you can be "browsing inside a folder" on
+  the home screen without any flow open, and `FlowListView` filters `flows`
+  to just `folderId === currentFolderId` itself (the context exposes the
+  full unfiltered list too, since search needs to scan everything regardless
+  of folder). `AppShell.tsx` switches
   between `FlowListView` (the flow picker / "+ start a new flow" home
   screen) and `FlowView` (header with a rename-in-place flow name + back
   button, wrapping `TreeCanvas` + `DetailPanel`) based on `activeFlowId`.
@@ -284,10 +311,11 @@ background-job architecture described below.
 - In-memory job tracking means a dev-server restart orphans any node that was
   mid-generation (it stays stuck at `generating`; safe to Stop + Regenerate
   it).
-- No search/filter across a large tree, no export, and only one browser
-  tab is really meant to be open against a given tree at a time (each tab
-  gets its own SSE connections, but there's no cross-tab sync of local
-  state beyond what a page refresh re-fetches).
+- No export, and only one browser tab is really meant to be open against a
+  given tree at a time (each tab gets its own SSE connections, but there's
+  no cross-tab sync of local state beyond what a page refresh re-fetches).
+- See `future_work.md` for features deliberately deferred rather than
+  forgotten (currently: moving an existing folder into another folder).
 
 ## Running it
 

@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { TreeNode, StreamEvent } from "@/types";
+import type { Folder, TreeNode, StreamEvent } from "@/types";
 
 export interface FlowSummary {
   id: string;
@@ -23,6 +23,7 @@ export interface FlowSummary {
   createdAt: string;
   updatedAt: string;
   lastOpenedAt: string;
+  folderId: string | null;
 }
 
 interface TreeContextValue {
@@ -44,7 +45,8 @@ interface TreeContextValue {
     parentId: string | null,
     question: string,
     highlightedText?: string | null,
-    name?: string | null
+    name?: string | null,
+    folderId?: string | null
   ) => Promise<TreeNode>;
   stopNode: (id: string) => Promise<void>;
   editNode: (id: string, question: string, highlightedText?: string | null) => Promise<void>;
@@ -52,6 +54,17 @@ interface TreeContextValue {
   deleteNode: (id: string) => Promise<void>;
   renameFlow: (id: string, name: string) => Promise<void>;
   childrenOf: (id: string | null) => TreeNode[];
+  // Folders: purely an organizational layer over flows on the home screen —
+  // a flow's ancestor/descendant node relationships never involve folders.
+  folders: Record<string, Folder>;
+  currentFolderId: string | null;
+  folderPath: Folder[];
+  navigateToFolder: (id: string | null) => void;
+  folderChildrenOf: (id: string | null) => Folder[];
+  createFolder: (name: string, parentFolderId: string | null) => Promise<Folder>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  deleteFolder: (id: string) => Promise<void>;
+  moveFlowToFolder: (flowId: string, folderId: string | null) => Promise<void>;
 }
 
 const TreeContext = createContext<TreeContextValue | null>(null);
@@ -59,9 +72,11 @@ const TreeContext = createContext<TreeContextValue | null>(null);
 export function TreeProvider({ children }: { children: ReactNode }) {
   const [nodes, setNodes] = useState<Record<string, TreeNode>>({});
   const [order, setOrder] = useState<string[]>([]);
+  const [folders, setFolders] = useState<Record<string, Folder>>({});
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedIdRaw] = useState<string | null>(null);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<"tree" | "detail">("detail");
   const streamsRef = useRef<Map<string, EventSource>>(new Map());
 
@@ -105,14 +120,22 @@ export function TreeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const res = await fetch("/api/nodes");
-      const data = await res.json();
+      const [nodesRes, foldersRes] = await Promise.all([
+        fetch("/api/nodes"),
+        fetch("/api/folders"),
+      ]);
+      const nodesData = await nodesRes.json();
+      const foldersData = await foldersRes.json();
       if (cancelled) return;
-      const list: TreeNode[] = data.nodes;
+      const list: TreeNode[] = nodesData.nodes;
       const map: Record<string, TreeNode> = {};
       for (const n of list) map[n.id] = n;
       setNodes(map);
       setOrder(list.map((n) => n.id));
+      const folderList: Folder[] = foldersData.folders;
+      const folderMap: Record<string, Folder> = {};
+      for (const f of folderList) folderMap[f.id] = f;
+      setFolders(folderMap);
       setLoading(false);
       for (const n of list) {
         if (n.status === "pending" || n.status === "generating") openStream(n.id);
@@ -184,6 +207,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
           createdAt: root.createdAt,
           updatedAt,
           lastOpenedAt: root.lastOpenedAt || root.createdAt,
+          folderId: root.folderId,
         };
       })
       // Most-recently-opened flow first, not most-recently-updated — a flow
@@ -196,6 +220,39 @@ export function TreeProvider({ children }: { children: ReactNode }) {
     () => (activeFlowId ? subtreeIds(activeFlowId) : []),
     [activeFlowId, subtreeIds]
   );
+
+  const folderByParent = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const f of Object.values(folders)) {
+      if (!f.parentFolderId) continue;
+      if (!map.has(f.parentFolderId)) map.set(f.parentFolderId, []);
+      map.get(f.parentFolderId)!.push(f.id);
+    }
+    return map;
+  }, [folders]);
+
+  const folderChildrenOf = useCallback(
+    (id: string | null) =>
+      (id ? folderByParent.get(id) ?? [] : Object.values(folders).filter((f) => !f.parentFolderId).map((f) => f.id))
+        .map((fid) => folders[fid])
+        .filter((f): f is Folder => Boolean(f))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [folderByParent, folders]
+  );
+
+  const folderPath = useMemo(() => {
+    const chain: Folder[] = [];
+    let cur = currentFolderId ? folders[currentFolderId] : undefined;
+    while (cur) {
+      chain.unshift(cur);
+      cur = cur.parentFolderId ? folders[cur.parentFolderId] : undefined;
+    }
+    return chain;
+  }, [currentFolderId, folders]);
+
+  const navigateToFolder = useCallback((id: string | null) => {
+    setCurrentFolderId(id);
+  }, []);
 
   // Persist which node is being read within a flow, so reopening that flow
   // later (possibly on another device) resumes there instead of the root.
@@ -269,7 +326,8 @@ export function TreeProvider({ children }: { children: ReactNode }) {
       parentId: string | null,
       question: string,
       highlightedText?: string | null,
-      name?: string | null
+      name?: string | null,
+      folderId?: string | null
     ) => {
       const res = await fetch("/api/nodes", {
         method: "POST",
@@ -279,6 +337,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
           question,
           highlightedText: highlightedText ?? null,
           name: name ?? null,
+          folderId: folderId ?? null,
         }),
       });
       if (!res.ok) {
@@ -335,28 +394,37 @@ export function TreeProvider({ children }: { children: ReactNode }) {
     [upsertNode, openStream]
   );
 
-  const deleteNode = useCallback(
-    async (id: string) => {
-      const es = streamsRef.current.get(id);
-      es?.close();
-      streamsRef.current.delete(id);
-      const res = await fetch(`/api/nodes/${id}`, { method: "DELETE" });
-      const { deletedIds } = (await res.json()) as { deletedIds?: string[] };
-      if (deletedIds) {
-        for (const did of deletedIds) localStorage.removeItem(`qit:scroll:${did}`);
-        setNodes((prev) => {
-          const next = { ...prev };
-          for (const did of deletedIds) delete next[did];
-          return next;
-        });
-        setOrder((prev) => prev.filter((oid) => !deletedIds.includes(oid)));
-        // Raw setter: clearing a deleted selection isn't "navigating to"
-        // anything, so there's nothing to persist as last-viewed.
-        if (selectedId && deletedIds.includes(selectedId)) setSelectedIdRaw(null);
-        setActiveFlowId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
+  // Shared cleanup for any batch of node ids removed from the backend,
+  // whether from deleting a single flow or from a folder-delete cascade.
+  const removeNodesFromState = useCallback(
+    (deletedIds: string[]) => {
+      for (const did of deletedIds) {
+        const es = streamsRef.current.get(did);
+        es?.close();
+        streamsRef.current.delete(did);
+        localStorage.removeItem(`qit:scroll:${did}`);
       }
+      setNodes((prev) => {
+        const next = { ...prev };
+        for (const did of deletedIds) delete next[did];
+        return next;
+      });
+      setOrder((prev) => prev.filter((oid) => !deletedIds.includes(oid)));
+      // Raw setter: clearing a deleted selection isn't "navigating to"
+      // anything, so there's nothing to persist as last-viewed.
+      if (selectedId && deletedIds.includes(selectedId)) setSelectedIdRaw(null);
+      setActiveFlowId((cur) => (cur && deletedIds.includes(cur) ? null : cur));
     },
     [selectedId]
+  );
+
+  const deleteNode = useCallback(
+    async (id: string) => {
+      const res = await fetch(`/api/nodes/${id}`, { method: "DELETE" });
+      const { deletedIds } = (await res.json()) as { deletedIds?: string[] };
+      if (deletedIds) removeNodesFromState(deletedIds);
+    },
+    [removeNodesFromState]
   );
 
   const renameFlowFn = useCallback(
@@ -378,6 +446,73 @@ export function TreeProvider({ children }: { children: ReactNode }) {
         .map((cid) => nodes[cid])
         .filter((n): n is TreeNode => Boolean(n)),
     [byParent, nodes]
+  );
+
+  const createFolderFn = useCallback(async (name: string, parentFolderId: string | null) => {
+    const res = await fetch("/api/folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, parentFolderId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? "failed to create folder");
+    }
+    const { folder } = await res.json();
+    setFolders((prev) => ({ ...prev, [folder.id]: folder }));
+    return folder as Folder;
+  }, []);
+
+  const renameFolderFn = useCallback(async (id: string, name: string) => {
+    const res = await fetch(`/api/folders/${id}/rename`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const { folder } = await res.json();
+    if (folder) setFolders((prev) => ({ ...prev, [folder.id]: folder }));
+  }, []);
+
+  const deleteFolderFn = useCallback(
+    async (id: string) => {
+      // Capture where to navigate back to before this folder disappears
+      // from state.
+      const parentOfDeleted = folders[id]?.parentFolderId ?? null;
+      const res = await fetch(`/api/folders/${id}`, { method: "DELETE" });
+      const { deletedFolderIds, deletedNodeIds } = (await res.json()) as {
+        deletedFolderIds?: string[];
+        deletedNodeIds?: string[];
+      };
+      if (deletedNodeIds?.length) removeNodesFromState(deletedNodeIds);
+      if (deletedFolderIds) {
+        setFolders((prev) => {
+          const next = { ...prev };
+          for (const fid of deletedFolderIds) delete next[fid];
+          return next;
+        });
+        if (currentFolderId && deletedFolderIds.includes(currentFolderId)) {
+          setCurrentFolderId(parentOfDeleted);
+        }
+      }
+    },
+    [folders, currentFolderId, removeNodesFromState]
+  );
+
+  const moveFlowToFolderFn = useCallback(
+    async (flowId: string, folderId: string | null) => {
+      setNodes((prev) => {
+        const flow = prev[flowId];
+        return flow ? { ...prev, [flowId]: { ...flow, folderId } } : prev;
+      });
+      const res = await fetch(`/api/nodes/${flowId}/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId }),
+      });
+      const { node } = await res.json();
+      if (node) upsertNode(node);
+    },
+    [upsertNode]
   );
 
   return (
@@ -402,6 +537,15 @@ export function TreeProvider({ children }: { children: ReactNode }) {
         deleteNode,
         renameFlow: renameFlowFn,
         childrenOf,
+        folders,
+        currentFolderId,
+        folderPath,
+        navigateToFolder,
+        folderChildrenOf,
+        createFolder: createFolderFn,
+        renameFolder: renameFolderFn,
+        deleteFolder: deleteFolderFn,
+        moveFlowToFolder: moveFlowToFolderFn,
       }}
     >
       {children}

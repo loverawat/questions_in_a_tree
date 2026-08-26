@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
-import type { NodeStatus, TreeNode } from "@/types";
+import type { Folder, NodeStatus, TreeNode } from "@/types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS nodes (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id);
+
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY,
+  parent_folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_folder_id);
 `);
 
 // Migrations: columns added after the initial schema. Guard with a column
@@ -50,6 +59,13 @@ if (!hasColumn("last_opened_at")) {
   // instead of all tying at "never opened".
   db.exec("UPDATE nodes SET last_opened_at = updated_at WHERE parent_id IS NULL");
 }
+if (!hasColumn("folder_id")) {
+  // ON DELETE CASCADE here means deleting a folder deletes every flow
+  // directly in it too — which then cascades again via nodes.parent_id to
+  // delete each flow's entire descendant tree. Verified this multi-hop
+  // cascade actually works in better-sqlite3 before relying on it.
+  db.exec("ALTER TABLE nodes ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE");
+}
 
 interface NodeRow {
   id: string;
@@ -58,6 +74,7 @@ interface NodeRow {
   name: string | null;
   last_viewed_node_id: string | null;
   last_opened_at: string | null;
+  folder_id: string | null;
   question: string;
   highlighted_text: string | null;
   answer: string;
@@ -76,12 +93,31 @@ function toTreeNode(row: NodeRow): TreeNode {
     name: row.name,
     lastViewedNodeId: row.last_viewed_node_id,
     lastOpenedAt: row.last_opened_at,
+    folderId: row.folder_id,
     question: row.question,
     highlightedText: row.highlighted_text,
     answer: row.answer,
     status: row.status,
     errorMessage: row.error_message,
     startedAt: row.started_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+interface FolderRow {
+  id: string;
+  parent_folder_id: string | null;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+function toFolder(row: FolderRow): Folder {
+  return {
+    id: row.id,
+    parentFolderId: row.parent_folder_id,
+    name: row.name,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -116,13 +152,20 @@ export function createNode(input: {
   question: string;
   highlightedText: string | null;
   name?: string | null;
+  folderId?: string | null;
 }): TreeNode {
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO nodes (id, parent_id, level, name, last_opened_at, question, highlighted_text, answer, status, error_message, started_at, created_at, updated_at)
-     VALUES (@id, @parentId, @level, @name, @now, @question, @highlightedText, '', 'pending', NULL, NULL, @now, @now)`
-  ).run({ name: null, ...input, now });
+    `INSERT INTO nodes (id, parent_id, level, name, folder_id, last_opened_at, question, highlighted_text, answer, status, error_message, started_at, created_at, updated_at)
+     VALUES (@id, @parentId, @level, @name, @folderId, @now, @question, @highlightedText, '', 'pending', NULL, NULL, @now, @now)`
+  ).run({ name: null, folderId: null, ...input, now });
   return getNode(input.id)!;
+}
+
+export function moveFlowToFolder(id: string, folderId: string | null) {
+  db.prepare(
+    `UPDATE nodes SET folder_id = @folderId WHERE id = @id AND parent_id IS NULL`
+  ).run({ id, folderId });
 }
 
 export function renameFlow(id: string, name: string) {
@@ -212,4 +255,69 @@ export function getSubtreeIds(rootId: string): string[] {
     for (const childId of byParent.get(id) ?? []) stack.push(childId);
   }
   return result;
+}
+
+export function listFolders(): Folder[] {
+  const rows = db.prepare("SELECT * FROM folders ORDER BY created_at ASC").all() as FolderRow[];
+  return rows.map(toFolder);
+}
+
+export function getFolder(id: string): Folder | null {
+  const row = db.prepare("SELECT * FROM folders WHERE id = ?").get(id) as FolderRow | undefined;
+  return row ? toFolder(row) : null;
+}
+
+export function createFolder(input: {
+  id: string;
+  parentFolderId: string | null;
+  name: string;
+}): Folder {
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO folders (id, parent_folder_id, name, created_at, updated_at)
+     VALUES (@id, @parentFolderId, @name, @now, @now)`
+  ).run({ ...input, now });
+  return getFolder(input.id)!;
+}
+
+export function renameFolder(id: string, name: string) {
+  const now = new Date().toISOString();
+  db.prepare(`UPDATE folders SET name = @name, updated_at = @now WHERE id = @id`).run({
+    id,
+    name,
+    now,
+  });
+}
+
+// Cascades in the DB (folders.parent_folder_id and nodes.folder_id are both
+// ON DELETE CASCADE) — deletes subfolders, the flows directly in this
+// folder or any subfolder, and each of those flows' entire node trees.
+export function deleteFolder(id: string) {
+  db.prepare("DELETE FROM folders WHERE id = ?").run(id);
+}
+
+export function getFolderSubtreeIds(rootFolderId: string): string[] {
+  const all = listFolders();
+  const byParent = new Map<string, string[]>();
+  for (const f of all) {
+    if (!f.parentFolderId) continue;
+    if (!byParent.has(f.parentFolderId)) byParent.set(f.parentFolderId, []);
+    byParent.get(f.parentFolderId)!.push(f.id);
+  }
+  const result: string[] = [];
+  const stack = [rootFolderId];
+  while (stack.length) {
+    const id = stack.pop()!;
+    result.push(id);
+    for (const childId of byParent.get(id) ?? []) stack.push(childId);
+  }
+  return result;
+}
+
+// Root nodes (flows) whose folder_id is one of the given folder ids.
+export function getFlowIdsInFolders(folderIds: string[]): string[] {
+  const set = new Set(folderIds);
+  return listNodes()
+    .filter((n) => !n.parentId && n.folderId && set.has(n.folderId))
+    .map((n) => n.id);
 }

@@ -1,5 +1,13 @@
 export type NodeStatus = "pending" | "generating" | "done" | "error" | "stopped";
 
+export interface Folder {
+  id: string;
+  parentFolderId: string | null;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TreeNode {
   id: string;
   parentId: string | null;
@@ -7,6 +15,7 @@ export interface TreeNode {
   name: string | null;
   lastViewedNodeId: string | null;
   lastOpenedAt: string | null;
+  folderId: string | null;
   question: string;
   highlightedText: string | null;
   answer: string;
