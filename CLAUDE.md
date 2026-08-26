@@ -137,6 +137,17 @@ background-job architecture described below.
   isn't "activity". Moving a *folder* into another folder isn't implemented
   (needs cycle prevention that creating-in-place and flow-moves don't) — see
   `future_work.md`.
+- **`MoveToFolderDialog.tsx`** — the app's first true modal overlay (`fixed
+  inset-0` backdrop), everything else so far has been inline-positioned
+  popovers. Deliberately not a flat `<select>` of every folder (that was
+  the first cut — degrades badly once there are more than a handful): it's
+  a drill-down browser mirroring the same breadcrumb navigation
+  `FlowListView` already uses (so it's zero new interaction pattern to
+  learn), paired with a search box that flat-matches every folder by name
+  regardless of depth for jumping straight there. The two are mutually
+  exclusive — typing a query replaces the drill-down view with search
+  results, clearing it goes back. Browsing state here is independent of the
+  home screen's own `currentFolderId` (always starts at Root).
 - **`src/lib/claude-runner.ts`** — the job manager. An in-memory
   `Map<nodeId, Job>` tracks the live subprocess per generating node; a Node
   `EventEmitter` (channel = node id) broadcasts `{type: "delta", text}` and

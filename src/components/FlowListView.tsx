@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useTree, type FlowSummary } from "@/context/TreeContext";
 import { NewFlowForm } from "./NewFlowForm";
 import { NewFolderForm } from "./NewFolderForm";
+import { MoveToFolderDialog } from "./MoveToFolderDialog";
 import { statusMeta } from "@/lib/status";
 import type { Folder, TreeNode } from "@/types";
 
@@ -81,24 +82,6 @@ function timeAgo(iso: string) {
   const d = Math.round(h / 24);
   if (d < 7) return `${d}d ago`;
   return new Date(iso).toLocaleDateString();
-}
-
-interface FlatFolderOption {
-  folder: Folder;
-  depth: number;
-}
-
-function flattenFolders(
-  folderChildrenOf: (id: string | null) => Folder[],
-  parentId: string | null = null,
-  depth = 0
-): FlatFolderOption[] {
-  const result: FlatFolderOption[] = [];
-  for (const folder of folderChildrenOf(parentId)) {
-    result.push({ folder, depth });
-    result.push(...flattenFolders(folderChildrenOf, folder.id, depth + 1));
-  }
-  return result;
 }
 
 function FolderCard({
@@ -193,18 +176,16 @@ function flowStatusMeta(flow: FlowSummary) {
 
 function FlowCard({
   flow,
-  folderOptions,
   onOpen,
   onDelete,
   onRename,
-  onMove,
+  onMoveClick,
 }: {
   flow: FlowSummary;
-  folderOptions: FlatFolderOption[];
   onOpen: () => void;
   onDelete: () => void;
   onRename: (name: string) => void;
-  onMove: (folderId: string | null) => void;
+  onMoveClick: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [value, setValue] = useState(flow.name);
@@ -267,21 +248,13 @@ function FlowCard({
           {flow.nodeCount} node{flow.nodeCount === 1 ? "" : "s"} · updated {timeAgo(flow.updatedAt)}
         </span>
         <div className="flex items-center gap-1.5">
-          <select
-            value={flow.folderId ?? ""}
-            onChange={(e) => onMove(e.target.value || null)}
-            className="text-[11px] px-1.5 py-1 rounded-md border max-w-[110px]"
-            style={{ borderColor: "var(--border)", color: "var(--text-dim)", background: "var(--bg-elevated)" }}
-            title="Move to folder"
+          <button
+            onClick={onMoveClick}
+            className="text-[11px] px-2 py-1 rounded-md border"
+            style={{ borderColor: "var(--border)", color: "var(--text-dim)" }}
           >
-            <option value="">Root</option>
-            {folderOptions.map(({ folder, depth }) => (
-              <option key={folder.id} value={folder.id}>
-                {"  ".repeat(depth)}
-                {folder.name}
-              </option>
-            ))}
-          </select>
+            Move
+          </button>
           <button
             onClick={() => setRenaming(true)}
             className="text-[11px] px-2 py-1 rounded-md border"
@@ -339,7 +312,7 @@ export function FlowListView() {
     () => flows.filter((f) => f.folderId === currentFolderId),
     [flows, currentFolderId]
   );
-  const folderOptions = useMemo(() => flattenFolders(folderChildrenOf), [folderChildrenOf]);
+  const [movingFlowId, setMovingFlowId] = useState<string | null>(null);
   const countsByFolder = useMemo(() => {
     const subCounts = new Map<string, number>();
     for (const f of Object.values(folders)) {
@@ -513,7 +486,6 @@ export function FlowListView() {
                   <FlowCard
                     key={flow.id}
                     flow={flow}
-                    folderOptions={folderOptions}
                     onOpen={() => openFlow(flow.id)}
                     onDelete={() => {
                       if (confirm(`Delete "${flow.name}" and all of its follow-ups?`)) {
@@ -521,7 +493,7 @@ export function FlowListView() {
                       }
                     }}
                     onRename={(name) => renameFlow(flow.id, name)}
-                    onMove={(folderId) => moveFlowToFolder(flow.id, folderId)}
+                    onMoveClick={() => setMovingFlowId(flow.id)}
                   />
                 ))}
               </div>
@@ -535,6 +507,17 @@ export function FlowListView() {
           </>
         )}
       </div>
+
+      {movingFlowId && (
+        <MoveToFolderDialog
+          currentFolderId={flows.find((f) => f.id === movingFlowId)?.folderId ?? null}
+          onMove={(folderId) => {
+            moveFlowToFolder(movingFlowId, folderId);
+            setMovingFlowId(null);
+          }}
+          onClose={() => setMovingFlowId(null)}
+        />
+      )}
     </div>
   );
 }
