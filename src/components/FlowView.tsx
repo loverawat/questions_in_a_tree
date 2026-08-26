@@ -1,15 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTree } from "@/context/TreeContext";
 import { TreeCanvas } from "./TreeCanvas";
 import { DetailPanel } from "./DetailPanel";
+
+// Desktop-only (md+) split between the tree canvas and the detail panel.
+// Mobile keeps its own separate tree/detail toggle (TreeContext.mobileView)
+// entirely untouched — none of this ever renders below md.
+const MIN_DETAIL_WIDTH = 320;
+const MIN_CANVAS_WIDTH = 240;
+const DEFAULT_DETAIL_WIDTH = 520;
+const WIDTH_STORAGE_KEY = "qit:detailWidth";
+const COLLAPSED_STORAGE_KEY = "qit:canvasCollapsed";
 
 export function FlowView() {
   const { flows, activeFlowId, closeFlow, renameFlow, mobileView } = useTree();
   const flow = flows.find((f) => f.id === activeFlowId);
   const [renaming, setRenaming] = useState(false);
   const [value, setValue] = useState("");
+
+  const [detailWidth, setDetailWidth] = useState(DEFAULT_DETAIL_WIDTH);
+  const [collapsed, setCollapsed] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+
+  // Restore the per-device preference once on mount. Can't use a lazy
+  // useState initializer instead: localStorage isn't available during SSR,
+  // so reading it there would make the client's first render mismatch what
+  // the server produced. Reading post-mount in an effect is the correct
+  // fix, not a rule violation, despite what the linter assumes here.
+  useEffect(() => {
+    const savedWidth = localStorage.getItem(WIDTH_STORAGE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (savedWidth) setDetailWidth(Number(savedWidth));
+    setCollapsed(localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1");
+  }, []);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingRef.current || !containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const raw = rect.right - e.clientX;
+      const max = Math.max(MIN_DETAIL_WIDTH, rect.width - MIN_CANVAS_WIDTH);
+      const next = Math.min(Math.max(raw, MIN_DETAIL_WIDTH), max);
+      setDetailWidth(next);
+      setCollapsed(false);
+    };
+    const onMouseUp = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      localStorage.setItem(WIDTH_STORAGE_KEY, String(detailWidth));
+      localStorage.setItem(COLLAPSED_STORAGE_KEY, "0");
+    };
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mouseup", onMouseUp);
+    return () => {
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [detailWidth]);
+
+  const startDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    draggingRef.current = true;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
+
+  const toggleCollapse = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? "1" : "0");
+  };
 
   if (!flow) return null;
 
@@ -60,16 +125,29 @@ export function FlowView() {
           </button>
         )}
       </header>
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div className={`${mobileView === "tree" ? "flex" : "hidden"} md:flex flex-1 min-w-0 h-full`}>
+      <div ref={containerRef} className="flex flex-1 min-h-0 overflow-hidden">
+        <div className={`${mobileView === "tree" ? "flex" : "hidden"} md:flex flex-1 min-w-0 h-full overflow-hidden`}>
           {/* Remount on becoming visible: fitView measures the container at
               mount time, which is wrong if it was mounted while hidden
               (display:none) on a narrow screen. */}
           <TreeCanvas key={mobileView} />
         </div>
+
+        {/* Drag to resize, double-click to snap the canvas closed for a
+            max-width reading view (and again to restore it). Desktop only —
+            contributes no width at all below md, mobile's tree/detail
+            toggle is unaffected. */}
         <div
-          className={`${mobileView === "detail" ? "flex" : "hidden"} md:flex flex-col w-full md:w-[440px] md:shrink-0 border-l h-full`}
-          style={{ borderColor: "var(--border)" }}
+          onMouseDown={startDrag}
+          onDoubleClick={toggleCollapse}
+          className="hidden md:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center transition-colors hover:bg-[var(--accent-soft)]"
+          style={{ borderLeft: "1px solid var(--border)" }}
+          title="Drag to resize · double-click to toggle the tree"
+        />
+
+        <div
+          className={`${mobileView === "detail" ? "flex" : "hidden"} md:flex flex-col w-full md:!w-[var(--detail-w)] md:shrink-0 h-full`}
+          style={{ "--detail-w": collapsed ? "100%" : `${detailWidth}px` } as React.CSSProperties}
         >
           <DetailPanel />
         </div>

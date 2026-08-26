@@ -199,6 +199,29 @@ background-job architecture described below.
   because `@xyflow/react`'s `fitView` measures its container at mount time —
   mounting it while `display:none` (0×0) produces a garbage viewport, so it
   needs to freshly mount once it's actually visible and sized.
+- **Desktop-only resizable split, gated entirely by CSS media queries, not
+  JS viewport checks.** At `md`+, `FlowView` renders a drag handle between
+  the canvas and `DetailPanel`; dragging sets the detail panel's width
+  (clamped, min widths on both sides) via a `--detail-w` CSS custom
+  property, applied through the Tailwind arbitrary-value class
+  `md:!w-[var(--detail-w)]` — the `md:` prefix is what makes this
+  desktop-only, not a JS check, so a value left over in `localStorage` from
+  a wide window can never leak into the mobile layout even if the same
+  browser later renders it narrow: the underlying CSS rule simply doesn't
+  apply below the breakpoint, full stop. Double-clicking the handle snaps
+  the canvas to 0 width for a full-width reading view (same mechanism, just
+  setting `--detail-w: 100%` — flexbox squeezes the sibling canvas pane,
+  which is plain `flex-1`, down to 0 automatically); double-clicking again
+  restores the last width. Unlike the mobile tree/detail toggle above,
+  React Flow does *not* need a remount here — the canvas pane is resized
+  via CSS, never `display:none`, so it keeps a real (if momentarily 0×0)
+  box the whole time and its own `ResizeObserver` picks the change back up
+  correctly; verified via Playwright (drag, reload to confirm persistence,
+  collapse, and restore, checking the canvas actually re-renders each time)
+  before trusting that reasoning. Width and collapsed state are both
+  `localStorage`-only (`qit:detailWidth`, `qit:canvasCollapsed`) — same
+  "device-specific UI state doesn't belong in the database" reasoning as
+  scroll position above.
 - **Text-selection detection uses `document`'s `selectionchange` event, not
   `mouseup`.** `mouseup` only fires for a mouse-drag selection; it doesn't
   reliably fire for the touch long-press-and-drag or double-tap-to-select

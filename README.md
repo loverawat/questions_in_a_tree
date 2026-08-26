@@ -48,6 +48,11 @@ anywhere else in the tree: any number of nodes can be generating at once.
 - **Syntax-highlighted code blocks** with a language label and copy button.
 - **Auto-laid-out tree canvas** (pan/zoom) showing the whole conversation
   structure at a glance, plus a detail panel for reading/asking.
+- **Resizable split on desktop** — drag the divider between the tree and the
+  detail panel to whatever ratio you prefer (remembered on that device);
+  double-click it to snap the tree closed for a full-width reading view,
+  double-click again to bring it back. Mobile keeps its own separate
+  tree/detail toggle, unaffected by any of this.
 
 ## Requirements
 
